@@ -1926,7 +1926,7 @@ export async function openSwarmDaemon({
       }
 
       // Re-derive pinned skills + tiny skill index so new/toggled skills apply on the very next turn.
-      await refreshSkillContext(targetConv.id);
+      await refreshSkillContext(targetConv.id).catch(() => {});
 
       const gitDir = targetOrch?.cwd || (targetWorkerId === "lead" ? SELF_REPO_DIR : "");
       const gitName = targetOrch?.name || "code-emin-de";

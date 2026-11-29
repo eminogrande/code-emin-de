@@ -36,8 +36,11 @@ function fakeRuntime(root, responses = 30) {
   };
 }
 
-const extractSystem = (ctx) =>
-  String(ctx?.systemPrompt || ctx?.messages?.find((m) => m.role === "system")?.sections?.instructions || "");
+// The harness appends a system message per reconfigure; only the newest one is authoritative.
+const extractSystem = (ctx) => {
+  const sys = (ctx?.messages || []).filter((m) => m.role === "system").pop();
+  return JSON.stringify(sys ?? {});
+};
 
 /** One faux turn that captures the system prompt actually sent to the model. */
 function captureTurn(rt) {
@@ -189,7 +192,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
   const daemon = await openSwarmDaemon(rt);
   try {
     await daemon.saveSkill({ name: "Incident Playbook", description: "page during outages", body: SKILL_MARKER });
-    const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "once" });
+    const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "recurring", everyMs: 10_000 });
 
     // First turn: model calls load_skill, second turn: final answer.
     rt.faux.setResponses([

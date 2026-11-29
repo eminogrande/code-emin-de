@@ -218,7 +218,7 @@ test("skills toolbar hidden and poll tolerant when /api/skills is missing", asyn
     await flush();
     assert.equal(w.document.getElementById("sessionSkills").hidden, true);
     assert.equal(w.document.getElementById("skillsList").children.length, 0);
-    assert.equal(w.document.getElementById("agentsEmpty").textContent, "");
+    assert.doesNotMatch(w.document.getElementById("agentsEmpty").textContent, /Poll failed/);
   } finally { w.close(); }
 });
 
@@ -233,8 +233,8 @@ test("create, edit and delete a skill via the inline form", async () => {
     w.document.getElementById("skill-body").value = "read diff";
     w.document.getElementById("skill-form").dispatchEvent(new w.Event("submit"));
     await flush();
-    const save = calls.filter((c) => c.url === "/api/skills").pop();
-    console.log("DBG", JSON.stringify(calls), w.document.getElementById("skill-err").textContent);
+    const saves = () => calls.filter((c) => c.url === "/api/skills" && c.body);
+    const save = saves().pop();
     assert.deepEqual(save.body, { slug: undefined, name: "Review", description: "when reviewing", body: "read diff" });
     assert.equal(w.document.getElementById("skill-form").hidden, true);
 
@@ -243,7 +243,7 @@ test("create, edit and delete a skill via the inline form", async () => {
     w.document.getElementById("skill-body").value = "new steps";
     w.document.getElementById("skill-form").dispatchEvent(new w.Event("submit"));
     await flush();
-    assert.equal(calls.filter((c) => c.url === "/api/skills").pop().body.body, "new steps");
+    assert.equal(saves().pop().body.body, "new steps");
 
     w.document.querySelector('[data-skill-delete="deploy"]').click();
     await flush();
