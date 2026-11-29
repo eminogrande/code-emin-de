@@ -135,7 +135,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     assert.deepEqual(orch.skillIds, ["git-flow"]);
     rt.faux.setResponses(Array.from({ length: 3 }, () => fauxAssistantMessage("worker init. Verified: PASS (fake)")));
     const worker = await daemon.createOrchestrationWorker(orch.id, {
-      name: "Lander", role: "coder", goal: "land the branch", mode: "recurring", everyMs: 10_000, skillIds: ["git-flow"],
+      name: "Lander", role: "planner", goal: "land the branch", mode: "recurring", everyMs: 10_000, skillIds: ["git-flow"],
     });
     assert.deepEqual((await daemon.listWorkers()).find((w) => w.id === worker.id).skillIds, ["git-flow"]);
     await daemon.waitForWorker(worker.id);
@@ -209,6 +209,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
     await daemon.waitForWorker(worker.id);
 
     const listed = (await daemon.listWorkers()).find((w) => w.id === worker.id);
+    console.error("DBG", JSON.stringify(await daemon.readTranscript(worker.conversationId, 20)).slice(0, 800));
     assert.deepEqual(listed.skillIds, [], "nothing is auto-pinned");
     assert.deepEqual(listed.usedSkills, ["incident-playbook"]);
     const transcript = await daemon.readTranscript(worker.conversationId, 20);
