@@ -18,14 +18,14 @@ for (const line of envRaw.split("\n")) {
 }
 const HAS_LIVE_LLM = Boolean(process.env.LLMGATEWAY_API_KEY || process.env.ALLMODELS_API_KEY);
 
-test("1. V11 Caveman Visual prompt floor intact (<=1250-byte / ~289-token anchor)", async () => {
+test("1. V12 Slim Skeleton prompt floor intact (<=650-byte / ~153-token anchor)", async () => {
   const appendDisk = await readFile(new URL("../config/APPEND_SYSTEM.md", import.meta.url), "utf8");
-  assert.ok(Buffer.byteLength(appendDisk.trim(), "utf8") <= 1250);
+  assert.ok(Buffer.byteLength(appendDisk.trim(), "utf8") <= 650);
   assert.equal(appendDisk.trim(), V3_CAVEMAN_ADHD);
-  assert.ok(V3_CAVEMAN_ADHD.startsWith('Caveman ADHD mode (off on "stop adhd mode"):'));
-  assert.ok(V3_CAVEMAN_ADHD.includes("Drop articles (a/an/the), filler, and full sentences."));
-  assert.ok(V3_CAVEMAN_ADHD.includes("smallest boring diff"));
-  assert.ok(V3_CAVEMAN_ADHD.includes("Keep correctness, security, 1 minimal test."));
+  assert.ok(V3_CAVEMAN_ADHD.startsWith('Caveman ADHD (off: "stop adhd mode"):'));
+  assert.ok(V3_CAVEMAN_ADHD.includes("Status or My pick"));
+  assert.ok(V3_CAVEMAN_ADHD.includes("smallest diff"));
+  assert.ok(V3_CAVEMAN_ADHD.includes("keep security + 1 test."));
 });
 
 test("1b. Lead delegation mandate: always delegate, never self-implement, no nesting", async () => {

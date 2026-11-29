@@ -7,6 +7,12 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-29)
+
+- **Upgraded global prompt floor to Round 11 `V12` ultra-slim skeleton (`config/APPEND_SYSTEM.md`, `src/prompts.mjs`, `test/swarm.test.mjs`):**
+  - WHY: `V11` (`1,156` chars / `~289` tokens) was 2× too heavy for small models and its concrete example (`Login fixed`, `Drop`, `Yes`) caused live `LFM3-1.7B` on `code.emin.de` to parrot example words into real answers while inflating `Hydrogen XHigh` / `Neon High` thinking tokens.
+  - `V12` (`612` chars / `~153` tokens — **-47% smaller**) replaces the concrete example with a zero-leak abstract skeleton (`**Verdict.**` + `| # | Item | Status or My pick |` + `**Next:**`), fixing `1.7B` parroting (`-54%` faster on VPS `LFM3-1.7B`: `17.6s` vs `38.2s`), cutting `DeepSeek V4.1` `H2` tokens `-21%`, cutting `Hydrogen XHigh` thinking `-41%`, and cutting `Neon High` thinking `-34%` at 100% coding pass.
+
 ### Features & Fixes (2026-11-27)
 
 - **Zero-bloat Reusable Skills for sessions & recurring jobs (`src/skills.mjs`, `src/daemon.mjs`, `src/orchestrations.mjs`, `src/worker-meta.mjs`, `src/cli.mjs`, `src/web.mjs`, `test/skills.test.mjs`, `test/skills-ui.test.mjs`):**
