@@ -133,7 +133,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
 
     const orch = await daemon.createOrchestration({ name: "Infra", skillIds: ["git-flow"] });
     assert.deepEqual(orch.skillIds, ["git-flow"]);
-    rt.faux.setResponses([fauxAssistantMessage("worker init")]);
+    rt.faux.setResponses([fauxAssistantMessage("worker init. Verified: PASS (fake)")]);
     const worker = await daemon.createOrchestrationWorker(orch.id, {
       name: "Lander", role: "coder", goal: "land the branch", mode: "recurring", everyMs: 10_000, skillIds: ["git-flow"],
     });
@@ -196,13 +196,13 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
   const daemon = await openSwarmDaemon(rt);
   try {
     await daemon.saveSkill({ name: "Incident Playbook", description: "page during outages", body: SKILL_MARKER });
-    rt.faux.setResponses([fauxAssistantMessage("worker init")]);
+    rt.faux.setResponses([fauxAssistantMessage("worker init. Verified: PASS (fake)")]);
     const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "once" });
     await daemon.waitForWorker(worker.id); // let the initial one-shot run settle before scripting tool calls
 
     // First turn: model calls load_skill, second turn: final answer.
     rt.faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "incident-playbook" })),
+      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "incident-playbook" }), { stopReason: "toolUse" }),
       fauxAssistantMessage("loaded. Verified: PASS (fake)"),
     ]);
     await daemon.chat("check the incident", { targetWorkerId: worker.id, wait: true });
@@ -223,7 +223,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
 
     // Same recording works for the general session (matched by convId) via listOrchestrations().
     rt.faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "incident-playbook" })),
+      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "incident-playbook" }), { stopReason: "toolUse" }),
       fauxAssistantMessage("done"),
     ]);
     await daemon.chat("general check", { wait: true });
@@ -232,7 +232,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
 
     // Unknown slug is a tool error, not a crash.
     rt.faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "nope" })),
+      fauxAssistantMessage(fauxToolCall("load_skill", { slug: "nope" }), { stopReason: "toolUse" }),
       fauxAssistantMessage("done"),
     ]);
     await daemon.chat("unknown skill", { wait: true });
