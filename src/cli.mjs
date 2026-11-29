@@ -64,7 +64,11 @@ export async function startUnixSocketServer({
       }
       if (req.method === "POST" && url.pathname === "/orchestration-update") {
         const body = await readJsonBody(req);
-        return send(200, await daemon.updateOrchestration(body.id, body));
+        try {
+          return send(200, await daemon.updateOrchestration(body.id, body));
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
       }
       if (req.method === "POST" && url.pathname === "/orchestration-workers") {
         const body = await readJsonBody(req);
@@ -72,10 +76,30 @@ export async function startUnixSocketServer({
       }
       if (req.method === "POST" && url.pathname === "/orchestration-worker") {
         const body = await readJsonBody(req);
+        if (body.action === "skills") return send(200, await daemon.setOrchestrationWorkerSkills(body.workerId, body.skillIds));
         const out = body.action === "run"
           ? await daemon.triggerOrchestrationWorker(body.workerId)
           : await daemon.setOrchestrationWorkerEnabled(body.workerId, body.action === "resume");
         return send(200, out);
+      }
+      if (req.method === "GET" && url.pathname === "/skills") {
+        return send(200, { skills: await daemon.listSkills() });
+      }
+      if (req.method === "POST" && url.pathname === "/skills") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, { skill: await daemon.saveSkill(body) });
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
+      }
+      if (req.method === "POST" && url.pathname === "/skill-delete") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, await daemon.deleteSkill(body.slug));
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
       }
       if (req.method === "GET" && url.pathname === "/hooks") {
         return send(200, { hooks: daemon.listHooks() });

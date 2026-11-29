@@ -35,8 +35,10 @@ import { createOptMem } from "./optmem.mjs";
 import {
   AGENT_PRESETS,
   DEFAULT_ORCHESTRATION_ID,
+  dedupeSlugs,
   MIN_WORKER_INTERVAL_MS,
   nextRunAt,
+  normalizeSkillIds,
   publicOrchestration,
   validateOrchestrationInput,
   validateWorkerInput,
@@ -45,6 +47,7 @@ import { ROLE_INSTRUCTIONS } from "./prompts.mjs";
 import { classifyUserPrompt, triageWatcherEvent } from "./triage.mjs";
 import { createSupervisor, SUPERVISOR_DEFAULTS } from "./supervisor.mjs";
 import { describeWorker, sortWorkers } from "./worker-meta.mjs";
+import { createSkillStore, formatPinnedSkills, formatSkillIndex } from "./skills.mjs";
 
 export const SwarmDoc = defineDoc({
   kind: "swarm.registry",
@@ -152,6 +155,8 @@ function roleToolNames(role, preset = "custom") {
         "write",
         "edit",
         "bash",
+        "list_skills",
+        "load_skill",
       ];
     case "orchestrator":
       if (preset === "security") {
@@ -169,6 +174,8 @@ function roleToolNames(role, preset = "custom") {
           "request_review",
           "read",
           "bash",
+          "list_skills",
+          "load_skill",
         ];
       }
       if (preset === "marketing") {
@@ -187,6 +194,8 @@ function roleToolNames(role, preset = "custom") {
           "list_drafts",
           "schedule_forever_agent",
           "read",
+          "list_skills",
+          "load_skill",
         ];
       }
       return [
@@ -208,21 +217,23 @@ function roleToolNames(role, preset = "custom") {
         "write",
         "edit",
         "bash",
+        "list_skills",
+        "load_skill",
       ];
     case "coder":
-      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review"];
+      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review", "list_skills", "load_skill"];
     case "reviewer":
     case "planner":
-      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling"];
+      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
     case "support":
     case "social":
-      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts"];
+      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts", "list_skills", "load_skill"];
     case "watcher":
-      return ["read", "bash", "bus_send", "bus_inbox", "save_draft"];
+      return ["read", "bash", "bus_send", "bus_inbox", "save_draft", "list_skills", "load_skill"];
     case "btw":
-      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall"];
+      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall", "list_skills", "load_skill"];
     default:
-      return ["read", "bus_inbox", "read_sibling"];
+      return ["read", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
   }
 }
 
@@ -282,6 +293,7 @@ export async function openSwarmDaemon({
   sanitizeCorruptDurableImages(dbPath);
   const busPath = join(dataDir, "bus.sqlite");
   const memoryDir = join(dataDir, "optmem");
+  const skills = createSkillStore({ skillsDir: join(dataDir, "skills") });
 
   const bus = openAgentBus(busPath);
   const wakeLines = Number(process.env.OPTMEM_WAKE_LINES) || 24;
@@ -335,6 +347,51 @@ export async function openSwarmDaemon({
       await configure(tx, convId, { instructions: full });
     }, BACKGROUND_CONTEXT);
     syncedMemoryVersion.set(convId, ver);
+  }
+
+  /** Owner record (orchestration or worker) whose conversation is `convId`. */
+  function skillOwnerFor(swarm, convId) {
+    const all = [...Object.values(swarm?.orchestrations || {}), ...Object.values(swarm?.workers || {})];
+    return all.find((r) => r && (r.convId ?? r.conversationId) === convId) || null;
+  }
+
+  /**
+   * Re-derive a conversation's instructions with memory wake + pinned skills + tiny skill index.
+   * Called on chat and whenever skills/skillIds change so updates apply on the very next turn.
+   */
+  async function refreshSkillContext(convId) {
+    if (!harnessRef || !convId) return;
+    const swarm = (await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT)) || {};
+    const meta = (await harnessRef.snapshot(RoleMetaDoc, convId, BACKGROUND_CONTEXT)) || {};
+    const orch = Object.values(swarm.orchestrations || {}).find((o) => o?.convId === convId) || null;
+    const owner = orch || skillOwnerFor({ workers: swarm.workers }, convId);
+    const pinned = normalizeSkillIds(owner?.skillIds || []);
+    const base = orch && convId !== ROOT_CONVERSATION_ID
+      ? buildOrchestrationInstructions({
+          id: orch.id,
+          name: orch.name,
+          preset: orch.preset || "custom",
+          cwd: orch.cwd || workspaceDir,
+          repoUrl: orch.repoUrl || "",
+          instructions: orch.instructions || "",
+        })
+      : ROLE_INSTRUCTIONS[meta.role || "lead"] || ROLE_INSTRUCTIONS.lead;
+    const all = await skills.list();
+    const full = `${await composeInstructionsWithMemory(base)}${formatPinnedSkills(all, pinned)}${formatSkillIndex(all)}`;
+    await harnessRef.commit(async (tx) => {
+      await configure(tx, convId, { instructions: full });
+    }, BACKGROUND_CONTEXT);
+  }
+
+  /** Merge pinned ids into `usedSkills` of the owning record (UI always sees what is active). */
+  function recordUsedSkills(record, ids) {
+    if (!record) return;
+    const used = [];
+    for (const v of [...(record.usedSkills || []), ...ids]) {
+      const slug = String(v || "").trim().toLowerCase();
+      if (slug && !used.includes(slug)) used.push(slug);
+    }
+    record.usedSkills = used;
   }
 
   // Durable Forever-Agent Task (`sleepUntil` state machine — 0 tokens when Jev says `stay_silent`)
@@ -646,9 +703,12 @@ export async function openSwarmDaemon({
         cwd: args.cwd || workspaceDir,
         repoUrl: args.repoUrl,
         instructions: args.instructions,
+        skillIds: args.skillIds,
+        usedSkills: [...args.skillIds],
         ...(args.model ? { model: chosenModel } : {}),
       };
     }, BACKGROUND_CONTEXT);
+    await refreshSkillContext(convId);
     return {
       id,
       name: args.name,
@@ -658,13 +718,37 @@ export async function openSwarmDaemon({
       cwd: args.cwd || workspaceDir,
       repoUrl: args.repoUrl,
       instructions: args.instructions,
+      skillIds: args.skillIds,
+      usedSkills: [...args.skillIds],
       ...(args.model ? { model: chosenModel } : {}),
     };
   }
 
   async function updateNamedOrchestration(id, patch) {
-    if (!id || id === DEFAULT_ORCHESTRATION_ID) throw new Error("Cannot edit default general orchestration");
+    if (!id) throw new Error("id is required");
     const swarm = await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
+    if (id === DEFAULT_ORCHESTRATION_ID) {
+      const general = swarm?.orchestrations?.[DEFAULT_ORCHESTRATION_ID] || null;
+      const skillIds = patch?.skillIds !== undefined
+        ? normalizeSkillIds(patch.skillIds)
+        : normalizeSkillIds(general?.skillIds || []);
+      await harnessRef.commit(async (tx) => {
+        const doc = await tx.doc(SwarmDoc);
+        doc.orchestrations ||= {};
+        doc.orchestrations[DEFAULT_ORCHESTRATION_ID] = {
+          ...(doc.orchestrations[DEFAULT_ORCHESTRATION_ID] || {
+            id: DEFAULT_ORCHESTRATION_ID,
+            name: "code-emin-de",
+            convId: ROOT_CONVERSATION_ID,
+            createdAt: 0,
+          }),
+          skillIds,
+        };
+        recordUsedSkills(doc.orchestrations[DEFAULT_ORCHESTRATION_ID], skillIds);
+      }, BACKGROUND_CONTEXT);
+      await refreshSkillContext(ROOT_CONVERSATION_ID);
+      return { ok: true, id: DEFAULT_ORCHESTRATION_ID, conversationId: ROOT_CONVERSATION_ID, skillIds };
+    }
     const existing = swarm?.orchestrations?.[id];
     if (!existing) throw new Error(`Unknown orchestration: ${id}`);
     const merged = {
@@ -674,6 +758,7 @@ export async function openSwarmDaemon({
       cwd: patch?.cwd !== undefined ? patch.cwd : (existing.cwd || ""),
       repoUrl: patch?.repoUrl !== undefined ? patch.repoUrl : (existing.repoUrl || ""),
       instructions: patch?.instructions !== undefined ? patch.instructions : (existing.instructions || ""),
+      skillIds: patch?.skillIds !== undefined ? patch.skillIds : (existing.skillIds || []),
       provider: patch?.provider !== undefined ? patch.provider : existing.model?.provider,
       modelId: patch?.modelId !== undefined ? patch.modelId : existing.model?.modelId,
     };
@@ -712,12 +797,15 @@ export async function openSwarmDaemon({
         cwd: args.cwd || workspaceDir,
         repoUrl: args.repoUrl,
         instructions: args.instructions,
+        skillIds: args.skillIds,
         ...(typeof patch?.archived === "boolean" ? { archived: patch.archived } : {}),
       };
+      recordUsedSkills(nextOrch, args.skillIds);
       if (args.model) nextOrch.model = chosenModel;
       else delete nextOrch.model;
       doc.orchestrations[id] = nextOrch;
     }, BACKGROUND_CONTEXT);
+    await refreshSkillContext(existing.convId);
     return {
       ok: true,
       id,
@@ -728,6 +816,8 @@ export async function openSwarmDaemon({
       cwd: args.cwd || workspaceDir,
       repoUrl: args.repoUrl,
       instructions: args.instructions,
+      skillIds: args.skillIds,
+      usedSkills: dedupeSlugs([...(existing.usedSkills || []), ...args.skillIds]),
     };
   }
 
@@ -770,10 +860,12 @@ export async function openSwarmDaemon({
       doc.workers[workerId] = {
         workerId, orchestrationId, name: args.name, role: args.role, modelId: mRef.modelId,
         convId, requireVerified, goal: args.goal, mode: args.mode, everyMs: args.everyMs,
+        skillIds: args.skillIds, usedSkills: [...args.skillIds],
         enabled: true, runCount: 0, taskId, createdAt: now,
         supervisor: { status: "supervising", autoResumes: 0, nextAt: 0 },
       };
     }, BACKGROUND_CONTEXT);
+    await refreshSkillContext(convId);
     const conv = await harnessRef.conversation(convId, BACKGROUND_CONTEXT);
     if (args.mode === "once") {
       await conv.submit({ type: "input", content: `[ONE-SHOT | ORCHESTRATION=${orchestrationId} | WORKER=${workerId}]\n${args.goal}` }, BACKGROUND_CONTEXT);
@@ -811,6 +903,7 @@ export async function openSwarmDaemon({
         role: { type: "string", enum: ["coder", "reviewer", "planner", "support", "social", "watcher"] },
         brief: { type: "string", description: "Complete task instructions, target files, and bus coordination topics." },
         requireVerified: { type: "boolean", description: "Require `Verified: PASS` before worker can finish (default true for coder)." },
+        skillIds: { type: "array", items: { type: "string" }, description: "Optional pinned skill slugs (max 10)." },
       },
       required: ["workerId", "role", "brief"],
     },
@@ -818,6 +911,7 @@ export async function openSwarmDaemon({
       const role = args.role;
       const mRef = roleModels[role] || roleModels.coder;
       const requireVerified = args.requireVerified ?? role === "coder";
+      const pinnedSkills = normalizeSkillIds(args.skillIds);
       const parentMeta = await api.snapshot(RoleMetaDoc, api.conversationId, context);
       const orchestrationId = parentMeta?.orchestrationId || DEFAULT_ORCHESTRATION_ID;
       const targetCwd = parentMeta?.cwd || workspaceDir;
@@ -851,11 +945,14 @@ export async function openSwarmDaemon({
           convId,
           requireVerified,
           goal: args.brief, // original goal survives every auto-resume
+          skillIds: pinnedSkills,
+          usedSkills: [...pinnedSkills],
           createdAt: Date.now(),
           supervisor: { status: "supervising", autoResumes: 0, nextAt: 0 },
         };
       }, context);
 
+      await refreshSkillContext(convId);
       const handle = await api.conversation(convId, context);
       await handle.submit(
         {
@@ -911,6 +1008,7 @@ export async function openSwarmDaemon({
         sDoc.workers[reviewerId] = { workerId: reviewerId, role: "reviewer", modelId: mRef.modelId, convId, createdAt: Date.now() };
       }, context);
 
+      await refreshSkillContext(convId);
       const handle = await api.conversation(convId, context);
       await handle.submit(
         {
@@ -1133,6 +1231,43 @@ export async function openSwarmDaemon({
     async execute(args) {
       const out = await optmem.recall(args.pattern);
       return { output: [{ type: "text", text: out || "(no matches)" }] };
+    },
+  });
+
+  const listSkillsTool = defineTool({
+    name: "list_skills",
+    description: "List available reusable playbook skills (slug + 1-line when-to-use). Load one with `load_skill` only when relevant.",
+    replay: "safe",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      const all = await skills.list();
+      const out = all.map(({ slug, name, description }) => ({ slug, name, description }));
+      return { output: [{ type: "text", text: JSON.stringify({ skills: out }) }] };
+    },
+  });
+
+  const loadSkillTool = defineTool({
+    name: "load_skill",
+    description: "Load one skill's markdown playbook by slug (on-demand; records it in the session's usedSkills).",
+    replay: "safe",
+    parameters: {
+      type: "object",
+      properties: { slug: { type: "string" } },
+      required: ["slug"],
+    },
+    async execute(args, api, context) {
+      const slug = String(args.slug || "").trim().toLowerCase();
+      const skill = await skills.get(slug);
+      if (!skill) {
+        return { isError: true, output: [{ type: "text", text: `Unknown skill: ${slug}` }] };
+      }
+      await api.commit(async (tx) => {
+        const sDoc = await tx.doc(SwarmDoc);
+        recordUsedSkills(skillOwnerFor(sDoc, api.conversationId), [skill.slug]);
+      }, context);
+      return {
+        output: [{ type: "text", text: JSON.stringify({ slug: skill.slug, name: skill.name, description: skill.description, body: skill.body }) }],
+      };
     },
   });
 
@@ -1375,6 +1510,8 @@ export async function openSwarmDaemon({
       memoryWakeTool,
       memoryNoteTool,
       memoryRecallTool,
+      listSkillsTool,
+      loadSkillTool,
       scheduleForeverTool,
     ],
     hooks: [
@@ -1611,6 +1748,7 @@ export async function openSwarmDaemon({
 
   async function listOrchestrationsSnapshot({ includeArchived = false } = {}) {
     const snap = (await harness.snapshot(SwarmDoc, BACKGROUND_CONTEXT)) || {};
+    const general = snap.orchestrations?.[DEFAULT_ORCHESTRATION_ID] || {};
     const all = [
       {
         id: DEFAULT_ORCHESTRATION_ID,
@@ -1621,8 +1759,12 @@ export async function openSwarmDaemon({
         group: "Repos",
         cwd: SELF_REPO_DIR,
         repoUrl: "https://github.com/eminogrande/code-emin-de",
+        skillIds: normalizeSkillIds(general.skillIds || []),
+        usedSkills: dedupeSlugs([...(general.skillIds || []), ...(general.usedSkills || [])]),
       },
-      ...Object.values(snap.orchestrations || {}).filter((o) => includeArchived || !o?.archived),
+      ...Object.values(snap.orchestrations || {}).filter(
+        (o) => o?.id !== DEFAULT_ORCHESTRATION_ID && (includeArchived || !o?.archived),
+      ),
     ];
     const out = [];
     for (const o of all) {
@@ -1783,6 +1925,9 @@ export async function openSwarmDaemon({
         targetConv = await harness.conversation(w.convId, BACKGROUND_CONTEXT);
       }
 
+      // Re-derive pinned skills + tiny skill index so new/toggled skills apply on the very next turn.
+      await refreshSkillContext(targetConv.id).catch(() => {});
+
       const gitDir = targetOrch?.cwd || (targetWorkerId === "lead" ? SELF_REPO_DIR : "");
       const gitName = targetOrch?.name || "code-emin-de";
       const gitCtx = gitDir ? await readGitContext(gitDir) : null;
@@ -1878,6 +2023,48 @@ export async function openSwarmDaemon({
         ...(toolCalls.length ? { toolCalls } : {}),
         ...(errMsg ? { error: errMsg } : {}),
       };
+    },
+
+    async listSkills() {
+      return skills.list();
+    },
+
+    async saveSkill(input) {
+      return skills.save(input);
+    },
+
+    async deleteSkill(slug) {
+      const out = await skills.remove(slug);
+      // Prune the deleted slug from every orchestration and worker, then refresh affected conversations.
+      const affected = [];
+      await harness.commit(async (tx) => {
+        const doc = await tx.doc(SwarmDoc);
+        for (const rec of [...Object.values(doc.orchestrations || {}), ...Object.values(doc.workers || {})]) {
+          if (!rec) continue;
+          if (Array.isArray(rec.skillIds) && rec.skillIds.includes(out.slug)) {
+            rec.skillIds = rec.skillIds.filter((id) => id !== out.slug);
+            affected.push(rec.convId);
+          }
+        }
+      }, BACKGROUND_CONTEXT);
+      for (const convId of new Set(affected)) await refreshSkillContext(convId).catch(() => {});
+      return out;
+    },
+
+    async setOrchestrationWorkerSkills(workerId, skillIds) {
+      const snap = await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
+      const worker = snap?.workers?.[workerId];
+      if (!worker?.orchestrationId) throw new Error(`Unknown orchestration worker: ${workerId}`);
+      const next = normalizeSkillIds(skillIds);
+      await harness.commit(async (tx) => {
+        const doc = await tx.doc(SwarmDoc);
+        const w = doc.workers[workerId];
+        if (!w) return;
+        w.skillIds = next;
+        recordUsedSkills(w, next);
+      }, BACKGROUND_CONTEXT);
+      await refreshSkillContext(worker.convId);
+      return { ok: true, workerId, skillIds: next };
     },
 
     createOrchestration: createNamedOrchestration,

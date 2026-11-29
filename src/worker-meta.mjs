@@ -5,6 +5,8 @@
  * Never guesses: no live snapshot -> `idle_done`; no worker record -> not listed.
  */
 
+import { dedupeSlugs, normalizeSkillIds } from "./orchestrations.mjs";
+
 const MAX_ERROR = 160;
 const FAILED_TURN_LIMIT = "failed:turn_limit";
 
@@ -42,6 +44,8 @@ export function describeWorker(worker, live) {
     runCount: Number(worker.runCount) || 0,
     lastRunAt: Number(worker.lastRunAt) || null,
     lastAction: worker.lastAction ? String(worker.lastAction).slice(0, 80) : null,
+    skillIds: normalizeSkillIds(worker.skillIds),
+    usedSkills: dedupeSlugs([...(worker.skillIds || []), ...(worker.usedSkills || [])]),
   };
   if (worker.modelId) out.model = String(worker.modelId);
   return out;

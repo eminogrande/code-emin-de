@@ -382,6 +382,38 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 #attach-status.bad{color:#dc322f}
 .himages{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}
 .himages img{max-width:9rem;max-height:7rem;border-radius:.35rem;border:1px solid var(--rule);display:block}
+/* --- skills --- */
+#sessionSkills{display:flex;flex-wrap:wrap;gap:.25rem .3rem;align-items:center;padding:.3rem 0;font-size:.72rem;color:var(--muted);border-top:1px solid var(--rule)}
+#sessionSkills[hidden]{display:none}
+#sessionSkills .sk-label{font-size:.66rem;letter-spacing:.06em;text-transform:uppercase}
+.skill-chip{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:999px;padding:0 .5rem;font:inherit;font-size:.68rem;line-height:1.5;background:var(--paper);color:var(--muted);cursor:pointer}
+.skill-chip[aria-pressed="true"]{border-color:var(--accent);background:var(--paper-2);color:var(--heading);font-weight:600}
+.skill-chip.used{color:var(--heading);border-color:#b58900}
+.skill-chip.loaded{border-style:dashed}
+#skillsPanel summary{cursor:pointer;color:var(--heading);font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;font-weight:600;user-select:none}
+#skillsPanel .tbadge{margin-left:.25rem}
+#skillsPanel>button{margin:.4rem 0 0}
+#skillsList{list-style:none;margin:.4rem 0 0;padding:0;display:flex;flex-direction:column;gap:.3rem}
+.skill-item{border:1px solid var(--rule);border-radius:3px;padding:.35rem .45rem;background:var(--paper)}
+.skill-item .sname{display:block;font-weight:600;word-break:break-word}
+.skill-item .sslug{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.66rem;color:var(--muted);word-break:break-all}
+.skill-item .sdesc{display:block;font-size:.74rem;color:var(--muted);margin:.15rem 0}
+.skill-item .sacts{display:flex;gap:.3rem;align-items:center;margin-top:.25rem}
+.skill-item .sact{appearance:none;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--heading);font:inherit;font-size:.72rem;padding:.15rem .4rem;cursor:pointer}
+.skill-item .sact:hover{border-color:var(--accent)}
+.skill-err{color:#dc322f;font-size:.72rem;margin:.2rem 0}
+.wskills{display:flex;flex-wrap:wrap;gap:.2rem;margin-top:.25rem}
+.wbadge{border:1px solid var(--rule);border-radius:2px;padding:0 .25rem;font-size:.62rem;color:var(--muted)}
+.wbadge.pinned{border-color:var(--accent);color:var(--heading)}
+.wbadge.loaded{border-style:dashed}
+.wskill-pick{margin-top:.3rem}
+.wskill-pick summary{cursor:pointer;font-size:.7rem;color:var(--muted)}
+.pick-list{display:flex;flex-direction:column;gap:.1rem;margin-top:.2rem}
+.skill-pick{display:flex;flex-direction:column;gap:.1rem;max-height:8rem;overflow-y:auto;border:1px solid var(--rule);border-radius:3px;padding:.3rem}
+.skill-pick label,.pick-list label{display:flex;align-items:center;gap:.3rem;font-size:.72rem;color:var(--ink)}
+.skill-pick input,.pick-list input{width:auto;margin:0;flex:none}
+#skill-form{margin-top:.4rem}
+#skill-form[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -425,6 +457,22 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     </form>
     <p id="orch-status" class="empty" aria-live="polite"></p>
   </div>
+  <div class="sect">
+    <details id="skillsPanel">
+      <summary>Skills <span id="skillsCount" class="tbadge">0</span></summary>
+      <button type="button" id="skill-new">New skill</button>
+      <p id="skills-empty" class="empty">No reusable skills yet.</p>
+      <ul id="skillsList"></ul>
+      <form id="skill-form" class="mini-form" hidden>
+        <input id="skill-name" maxlength="80" required placeholder="Name" aria-label="Skill name">
+        <input id="skill-slug" maxlength="80" placeholder="slug (optional)" aria-label="Skill slug">
+        <input id="skill-desc" maxlength="200" placeholder="When to use" aria-label="When to use">
+        <textarea id="skill-body" rows="6" maxlength="32000" placeholder="Playbook (markdown)" aria-label="Skill playbook"></textarea>
+        <p id="skill-err" class="skill-err" hidden aria-live="polite"></p>
+        <span><button type="submit">Save</button> <button type="button" id="skill-cancel">Cancel</button></span>
+      </form>
+    </details>
+  </div>
 </aside>
 <main>
   <div id="log" aria-live="polite"></div>
@@ -436,6 +484,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     </span>
   </div>
   <div id="statusBar" aria-live="off"></div>
+  <div id="sessionSkills" hidden aria-label="Session skills"></div>
   <form id="f">
     <div id="pending-images" hidden></div>
     <div id="composer-row">
@@ -453,6 +502,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
       <select id="worker-mode" aria-label="Schedule"><option value="once">One-shot worker</option><option value="recurring">Recurring job</option></select>
       <label id="worker-interval-label" hidden>Every <input id="worker-minutes" type="number" min="1" max="44640" value="5"> minutes</label>
       <textarea id="worker-goal" rows="4" maxlength="12000" required placeholder="What should it do?"></textarea>
+      <div id="worker-skills" class="skill-pick" hidden aria-label="Pinned skills"></div>
       <button type="submit">Start</button>
     </form>
     <p id="worker-form-status" class="empty" aria-live="polite"></p>
@@ -731,6 +781,8 @@ let currentConv = 1;
 let currentOrchestration = 'general';
 let orchestrationList = [{ id: 'general', name: 'General', conversationId: 1 }];
 let allWorkers = [];
+// Reusable skills (slug/name/description/body) fetched from /api/skills; never guessed.
+let allSkills = [];
 const targetsBox = document.getElementById('targets');
 const agentsUl = document.getElementById('agents');
 const agentsEmpty = document.getElementById('agentsEmpty');
@@ -776,6 +828,219 @@ function workerCountText(list) {
   return running + ' running / ' + l.length + ' total';
 }
 
+// ---- reusable skills (textContent only; never inject markup) ----
+function normalizeSkill(s) {
+  if (!s || !s.slug) return null;
+  return {
+    slug: String(s.slug),
+    name: String(s.name || s.slug),
+    description: String(s.description || ''),
+    body: String(s.body || ''),
+    updatedAt: s.updatedAt || null,
+  };
+}
+
+function setSkills(list) {
+  allSkills = (Array.isArray(list) ? list : []).map(normalizeSkill).filter(Boolean);
+  renderSkillsPanel();
+  renderWorkerFormSkills();
+  renderSessionSkills();
+  renderAgents(allWorkers);
+}
+
+function sessionSkillIds() {
+  const o = orchestrationList.find((x) => x.id === currentOrchestration);
+  return Array.isArray(o?.skillIds) ? o.skillIds.map(String) : [];
+}
+
+function setSessionSkillIds(ids) {
+  const o = orchestrationList.find((x) => x.id === currentOrchestration);
+  if (o) o.skillIds = ids;
+  renderSessionSkills();
+  renderAgents(allWorkers);
+}
+
+function skillChip(slug, cls, pressed, title, attr, value) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'skill-chip' + (cls ? ' ' + cls : '');
+  if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
+  if (title) b.title = title;
+  b.dataset[attr] = value;
+  const sk = allSkills.find((s) => s.slug === value);
+  b.textContent = sk ? sk.name : value;
+  return b;
+}
+
+// Active session: skills used here (pinned vs loaded on demand) + inline attach toggles.
+function renderSessionSkills() {
+  const box = document.getElementById('sessionSkills');
+  if (!box) return;
+  const pinned = sessionSkillIds();
+  const loaded = [];
+  for (const w of allWorkers) {
+    if ((w.orchestrationId || 'general') !== currentOrchestration) continue;
+    for (const s of (Array.isArray(w.usedSkills) ? w.usedSkills : [])) {
+      const slug = String(s);
+      if (!pinned.includes(slug) && !loaded.includes(slug)) loaded.push(slug);
+    }
+  }
+  box.replaceChildren();
+  box.hidden = !allSkills.length && !pinned.length && !loaded.length;
+  if (box.hidden) return;
+  const label = document.createElement('span');
+  label.className = 'sk-label';
+  label.textContent = 'Skills';
+  box.appendChild(label);
+  const seen = new Set();
+  for (const slug of pinned) {
+    seen.add(slug);
+    box.appendChild(skillChip(slug, 'used', true, 'Pinned to this session \u00b7 click to detach', 'skillToggle', slug));
+  }
+  for (const slug of loaded) {
+    seen.add(slug);
+    box.appendChild(skillChip(slug, 'used loaded', true, 'Loaded on demand (load_skill) \u00b7 click to pin', 'skillToggle', slug));
+  }
+  for (const s of allSkills) {
+    if (seen.has(s.slug)) continue;
+    box.appendChild(skillChip(s.slug, '', false, 'Attach skill to this session', 'skillToggle', s.slug));
+  }
+}
+
+// Sidebar list of reusable skills, reconciled in place so <details>/form state survives polls.
+function renderSkillsPanel() {
+  const list = document.getElementById('skillsList');
+  const count = document.getElementById('skillsCount');
+  const empty = document.getElementById('skills-empty');
+  if (!list) return;
+  if (count) count.textContent = String(allSkills.length);
+  if (empty) empty.hidden = allSkills.length > 0;
+  const pinned = sessionSkillIds();
+  const known = new Set(allSkills.map((s) => s.slug));
+  for (const li of Array.from(list.children)) if (!known.has(li.dataset.slug)) li.remove();
+  let after = null;
+  for (const s of allSkills) {
+    let li = list.querySelector('[data-slug="' + CSS.escape(s.slug) + '"]');
+    if (!li) {
+      li = document.createElement('li');
+      li.className = 'skill-item';
+      li.dataset.slug = s.slug;
+      const name = document.createElement('span'); name.className = 'sname';
+      const slug = document.createElement('span'); slug.className = 'sslug';
+      const desc = document.createElement('span'); desc.className = 'sdesc';
+      const acts = document.createElement('div'); acts.className = 'sacts';
+      const attach = document.createElement('input');
+      attach.type = 'checkbox';
+      attach.dataset.skillAttach = s.slug;
+      const attachLabel = document.createElement('label');
+      attachLabel.append(attach, document.createTextNode(' at session'));
+      const edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'sact'; edit.textContent = 'Edit';
+      edit.dataset.skillEdit = s.slug;
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'sact'; del.textContent = 'Delete';
+      del.dataset.skillDelete = s.slug;
+      acts.append(attachLabel, edit, del);
+      li.append(name, slug, desc, acts);
+    }
+    li.querySelector('.sname').textContent = s.name;
+    li.querySelector('.sslug').textContent = s.slug;
+    li.querySelector('.sdesc').textContent = s.description;
+    li.querySelector('[data-skill-attach]').checked = pinned.includes(s.slug);
+    const want = after ? after.nextElementSibling : list.firstElementChild;
+    if (li !== want) list.insertBefore(li, want);
+    after = li;
+  }
+}
+
+// Shared checkbox picker; rebuilt only when selection/options change so user checks survive polls.
+function fillSkillPick(box, selected, attr) {
+  if (!box) return;
+  const sig = selected.join(',') + '|' + allSkills.map((s) => s.slug).join(',');
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren();
+  box.hidden = allSkills.length === 0;
+  for (const s of allSkills) {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = s.slug;
+    cb.setAttribute(attr, s.slug);
+    cb.checked = selected.includes(s.slug);
+    label.append(cb, document.createTextNode(' ' + s.name));
+    box.appendChild(label);
+  }
+}
+
+function renderWorkerFormSkills() {
+  fillSkillPick(document.getElementById('worker-skills'), [], 'data-worker-form-skill');
+}
+
+function skillBadge(slug, cls, title) {
+  const b = document.createElement('span');
+  b.className = 'wbadge ' + cls;
+  b.title = title;
+  b.textContent = slug;
+  return b;
+}
+
+// Worker cards: pinned/loaded skill badges + inline picker for recurring jobs.
+function applyWorkerSkills(li, w) {
+  const pinned = Array.isArray(w.skillIds) ? w.skillIds.map(String) : [];
+  const used = Array.isArray(w.usedSkills) ? w.usedSkills.map(String) : [];
+  let box = li.querySelector(':scope > .wskills');
+  if (!pinned.length && !used.length) {
+    if (box) box.remove();
+  } else {
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'wskills';
+      li.querySelector('.wsub').after(box);
+    }
+    box.replaceChildren();
+    for (const slug of pinned) box.appendChild(skillBadge(slug, 'pinned', 'Pinned skill'));
+    for (const slug of used) if (!pinned.includes(slug)) box.appendChild(skillBadge(slug, 'loaded', 'Loaded on demand (load_skill)'));
+  }
+  let pick = li.querySelector(':scope > details.wskill-pick');
+  if (w.mode !== 'recurring' || !allSkills.length) {
+    if (pick) pick.remove();
+    return;
+  }
+  if (!pick) {
+    pick = document.createElement('details');
+    pick.className = 'wskill-pick';
+    const sum = document.createElement('summary');
+    sum.textContent = 'Skills';
+    const list = document.createElement('div');
+    list.className = 'pick-list';
+    pick.append(sum, list);
+    (box || li.querySelector('.wsub')).after(pick);
+  }
+  fillSkillPick(pick.querySelector('.pick-list'), pinned, 'data-worker-skill');
+}
+
+async function postSessionSkills(ids) {
+  try {
+    const r = await fetch('/api/orchestration-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: currentOrchestration, skillIds: ids }),
+    });
+    const d = await safeJson(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'Skill update failed');
+    setSessionSkillIds(ids);
+    renderSkillsPanel();
+  } catch (e) {
+    document.getElementById('orch-status').textContent = String(e.message || e);
+  }
+}
+
+async function toggleSessionSkill(slug) {
+  const ids = sessionSkillIds();
+  const next = ids.includes(slug) ? ids.filter((x) => x !== slug) : ids.concat(slug);
+  await postSessionSkills(next);
+}
 // Badge level by worst active worker state: 'bad' on failures, 'live' while something runs.
 function workerLevel(list) {
   const l = (list || []).filter(isActiveWorker);
@@ -987,6 +1252,7 @@ function setTarget(id, convId, orchestrationId) {
   }
   renderAgents(allWorkers);
   renderStatus(null, allWorkers);
+  renderSessionSkills();
   syncEditOrchForm();
   syncHistory().catch(() => {});
 }
@@ -1085,6 +1351,7 @@ function fillList(ul, list, withDot) {
     li.querySelector('.wsub').textContent =
       (w.enabled === false ? 'paused' : (STATE_LABEL[w.state] || String(w.state || 'idle'))) + schedule + ' · ' + (w.runCount || 0) + ' runs';
     li.querySelector('.werr').textContent = w.lastError ? String(w.lastError).slice(0, 120) : '';
+    applyWorkerSkills(li, w);
     applyWorkerCot(li, w);
     const runBtn = li.querySelector('[data-worker-action="run"]');
     runBtn.dataset.workerId = w.id;
@@ -1168,17 +1435,27 @@ function renderTargets(list) {
 async function pollWorkers() {
   if (document.hidden) return;
   try {
-    const [r, or] = await Promise.all([fetch('/api/workers'), fetch('/api/orchestrations')]);
-    if (r.status === 401 || or.status === 401) { location.reload(); return; }
+    const [r, or, sk] = await Promise.all([
+      fetch('/api/workers'),
+      fetch('/api/orchestrations'),
+      fetch('/api/skills').catch(() => null),
+    ]);
+    if (r.status === 401 || or.status === 401 || sk?.status === 401) { location.reload(); return; }
     if (!r.ok) return;
     const d = await safeJson(r);
     const od = or.ok ? await safeJson(or) : null;
+    // Missing/404/empty /api/skills must never break the poll.
+    const sd = sk && sk.ok ? await safeJson(sk).catch(() => null) : null;
     if (!d || d._nonJson) return;
     const list = (d.workers || []).filter((w) => w && w.id && w.id !== 'lead');
     allWorkers = list;
+    if (sd && !sd._nonJson && Array.isArray(sd.skills)) allSkills = sd.skills.map(normalizeSkill).filter(Boolean);
     renderTargets(od?.orchestrations || orchestrationList);
     renderAgents(list);
     renderStatus(d.status || null, list);
+    renderSkillsPanel();
+    renderWorkerFormSkills();
+    renderSessionSkills();
     agentsEmpty.textContent = list.length ? '' : 'No running agents.';
   } catch (e) {
     // Surface the real poll failure instead of a silently stale/empty sidebar.
@@ -1263,6 +1540,7 @@ workerForm.onsubmit = async (ev) => {
       goal: document.getElementById('worker-goal').value,
       mode,
       everyMs: mode === 'recurring' ? Number(document.getElementById('worker-minutes').value) * 60000 : undefined,
+      skillIds: Array.from((document.getElementById('worker-skills')?.querySelectorAll('input[data-worker-form-skill]:checked')) || []).map((c) => c.value),
     };
     const r = await fetch('/api/orchestration-workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const d = await safeJson(r);
@@ -1285,6 +1563,109 @@ document.addEventListener('click', async (ev) => {
   } catch (e) {
     document.getElementById('worker-form-status').textContent = String(e.message || e);
     b.disabled = false;
+  }
+});
+
+// ---- reusable skills panel ----
+const skillsPanel = document.getElementById('skillsPanel');
+const skillForm = document.getElementById('skill-form');
+const skillErr = document.getElementById('skill-err');
+let editingSkillSlug = '';
+
+function showSkillError(msg) {
+  if (!skillErr) return;
+  skillErr.textContent = msg || '';
+  skillErr.hidden = !msg;
+}
+
+function openSkillForm(slug) {
+  if (!skillForm) return;
+  editingSkillSlug = slug || '';
+  const sk = slug ? allSkills.find((s) => s.slug === slug) : null;
+  document.getElementById('skill-name').value = sk ? sk.name : '';
+  document.getElementById('skill-slug').value = sk ? sk.slug : '';
+  document.getElementById('skill-desc').value = sk ? sk.description : '';
+  document.getElementById('skill-body').value = sk ? sk.body : '';
+  showSkillError('');
+  skillForm.hidden = false;
+  if (skillsPanel) skillsPanel.open = true;
+}
+
+function closeSkillForm() {
+  if (!skillForm) return;
+  editingSkillSlug = '';
+  skillForm.hidden = true;
+  skillForm.reset();
+  showSkillError('');
+}
+
+document.getElementById('skill-new')?.addEventListener('click', () => openSkillForm(''));
+document.getElementById('skill-cancel')?.addEventListener('click', closeSkillForm);
+skillForm?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  showSkillError('');
+  const payload = {
+    slug: document.getElementById('skill-slug').value.trim() || undefined,
+    name: document.getElementById('skill-name').value.trim(),
+    description: document.getElementById('skill-desc').value.trim(),
+    body: document.getElementById('skill-body').value,
+  };
+  if (!payload.name) { showSkillError('Name is required'); return; }
+  try {
+    const r = await fetch('/api/skills', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const d = await safeJson(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'Save failed');
+    closeSkillForm();
+    await pollWorkers();
+  } catch (e) { showSkillError(String(e.message || e)); }
+});
+
+// Click: session/card skill toggles, edit, delete.
+document.addEventListener('click', async (ev) => {
+  const toggle = ev.target.closest?.('[data-skill-toggle]');
+  if (toggle) { await toggleSessionSkill(toggle.dataset.skillToggle); return; }
+  const edit = ev.target.closest?.('[data-skill-edit]');
+  if (edit) { openSkillForm(edit.dataset.skillEdit); return; }
+  const del = ev.target.closest?.('[data-skill-delete]');
+  if (del) {
+    const slug = del.dataset.skillDelete;
+    del.disabled = true;
+    try {
+      const r = await fetch('/api/skill-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug }) });
+      const d = await safeJson(r);
+      if (!r.ok || d.error) throw new Error(d.error || 'Delete failed');
+      if (editingSkillSlug === slug) closeSkillForm();
+      await pollWorkers();
+    } catch (e) {
+      document.getElementById('orch-status').textContent = String(e.message || e);
+      del.disabled = false;
+    }
+  }
+});
+
+// Change: attach checkbox in the skills list, and per-worker (recurring) picker.
+document.addEventListener('change', async (ev) => {
+  const attach = ev.target.closest?.('[data-skill-attach]');
+  if (attach) { await toggleSessionSkill(attach.dataset.skillAttach); return; }
+  const pick = ev.target.closest?.('[data-worker-skill]');
+  if (!pick) return;
+  const li = pick.closest('li[data-id]');
+  if (!li) return;
+  const w = allWorkers.find((x) => x.id === li.dataset.id);
+  if (!w) return;
+  const ids = (Array.isArray(w.skillIds) ? w.skillIds.map(String) : []);
+  const slug = pick.dataset.workerSkill;
+  const next = pick.checked ? (ids.includes(slug) ? ids : ids.concat(slug)) : ids.filter((x) => x !== slug);
+  try {
+    const r = await fetch('/api/orchestration-worker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workerId: w.id, action: 'skills', skillIds: next }) });
+    const d = await safeJson(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'Skill update failed');
+    w.skillIds = next;
+    renderAgents(allWorkers);
+    renderSessionSkills();
+  } catch (e) {
+    document.getElementById('worker-form-status').textContent = String(e.message || e);
+    pick.checked = !pick.checked;
   }
 });
 
@@ -1781,12 +2162,14 @@ export async function startWebServer({
           instructions: body.instructions,
           provider: body.provider,
           modelId: body.modelId,
+          skillIds: body.skillIds,
         });
         return sendJson(out?.error ? 400 : 201, out);
       }
       if (req.method === "POST" && url.pathname === "/api/orchestration-update") {
         const body = await readJsonLimited(req, 16_384);
         const out = await unixRpc(sockPath, "POST", "/orchestration-update", body);
+        if (!out?.error) workersCache = null;
         return sendJson(out?.error ? 400 : 200, out);
       }
       if (req.method === "POST" && url.pathname === "/api/orchestration-workers") {
@@ -1796,8 +2179,29 @@ export async function startWebServer({
         return sendJson(out?.error ? 400 : 201, out);
       }
       if (req.method === "POST" && url.pathname === "/api/orchestration-worker") {
-        const body = await readJsonLimited(req, 4096);
+        const body = await readJsonLimited(req, 8192);
         const out = await unixRpc(sockPath, "POST", "/orchestration-worker", body);
+        workersCache = null;
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/skills") {
+        const out = await unixRpc(sockPath, "GET", "/skills");
+        return sendJson(out?.error ? 500 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/skills") {
+        const body = await readJsonLimited(req, 32_768);
+        const out = await unixRpc(sockPath, "POST", "/skills", {
+          slug: body.slug,
+          name: body.name,
+          description: body.description,
+          body: body.body,
+        });
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/skill-delete") {
+        const body = await readJsonLimited(req, 4096);
+        const out = await unixRpc(sockPath, "POST", "/skill-delete", { slug: body.slug });
         workersCache = null;
         return sendJson(out?.error ? 400 : 200, out);
       }

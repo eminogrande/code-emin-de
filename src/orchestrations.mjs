@@ -1,4 +1,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
+import { normalizeSkillIds } from "./skills.mjs";
+
+export { normalizeSkillIds };
 
 /** Pure validation/shaping for durable orchestration & agent-orchestrator control. No model calls. */
 export const DEFAULT_ORCHESTRATION_ID = "general";
@@ -33,6 +36,17 @@ export const AGENT_PRESETS = Object.freeze({
     description: "General specialist agent-orchestrator with workspace tools and scoped workers.",
   }),
 });
+
+/** Order-preserving dedupe of any skill slug list (used for `usedSkills` unions). */
+export function dedupeSlugs(list) {
+  const out = [];
+  for (const v of Array.isArray(list) ? list : []) {
+    if (typeof v !== "string") continue;
+    const slug = v.trim().toLowerCase();
+    if (slug && !out.includes(slug)) out.push(slug);
+  }
+  return out;
+}
 
 export const AGENT_PRESET_IDS = Object.freeze(Object.keys(AGENT_PRESETS));
 
@@ -91,10 +105,11 @@ export function validateOrchestrationInput(input, workspaceDir = "") {
   const provider = optionalBoundedString(raw.provider, "provider", 60);
   const modelId = optionalBoundedString(raw.modelId, "modelId", 120);
   const model = provider && modelId ? { provider, modelId } : null;
-  return { name, preset, group, cwd, repoUrl, instructions, model };
+  const skillIds = normalizeSkillIds(raw.skillIds);
+  return { name, preset, group, cwd, repoUrl, instructions, model, skillIds };
 }
 
-export function validateWorkerInput({ name, role = "coder", goal, mode = "once", everyMs } = {}) {
+export function validateWorkerInput({ name, role = "coder", goal, mode = "once", everyMs, skillIds = [] } = {}) {
   const cleanName = boundedString(name, "name", 60);
   const cleanGoal = boundedString(goal, "goal", 12_000);
   if (!WORKER_ROLES.includes(role)) throw new Error(`Unknown worker role: ${role}`);
@@ -103,7 +118,7 @@ export function validateWorkerInput({ name, role = "coder", goal, mode = "once",
   if (mode === "recurring" && (!Number.isFinite(interval) || interval < MIN_WORKER_INTERVAL_MS || interval > MAX_WORKER_INTERVAL_MS)) {
     throw new Error(`everyMs must be ${MIN_WORKER_INTERVAL_MS}–${MAX_WORKER_INTERVAL_MS}`);
   }
-  return { name: cleanName, role, goal: cleanGoal, mode, everyMs: interval };
+  return { name: cleanName, role, goal: cleanGoal, mode, everyMs: interval, skillIds: normalizeSkillIds(skillIds) };
 }
 
 export function isRepoBoundOrchestration(o, workspaceDir = "") {
@@ -128,6 +143,8 @@ export function publicOrchestration(o, live, workspaceDir = "") {
     cwd: String(o.cwd || ""),
     repoUrl: String(o.repoUrl || ""),
     instructions: String(o.instructions || ""),
+    skillIds: normalizeSkillIds(o.skillIds),
+    usedSkills: dedupeSlugs([...(o.skillIds || []), ...(o.usedSkills || [])]),
     ...(o.model?.provider && o.model?.modelId ? { model: { provider: o.model.provider, modelId: o.model.modelId } } : {}),
   };
 }

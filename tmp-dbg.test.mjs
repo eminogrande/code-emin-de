@@ -1,0 +1,23 @@
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { test } from "node:test";
+const src = readFileSync("src/web.mjs","utf8");
+const cs=[...src.matchAll(/<script>\n([\s\S]*?)\n<\/script>/g)].pop()[1];
+test("x", async()=>{
+  const HTML = `<!doctype html><body><div id="topbar"><button id="tLeft"></button><button id="tRight"></button></div><div id="backdrop" hidden></div><aside id="leftCol"><button data-target="lead" data-conv="1">G</button><div id="targets"></div><form id="new-orch"><input id="orch-name"><button>Add</button></form><p id="orch-status"></p><details id="skillsPanel"><summary>Skills</summary><button type="button" id="skill-new">New skill</button><p id="skills-empty"></p><ul id="skillsList"></ul><form id="skill-form" hidden><input id="skill-name"><input id="skill-slug"><input id="skill-desc"><textarea id="skill-body"></textarea><p id="skill-err" hidden></p><button type="submit">Save</button><button type="button" id="skill-cancel">C</button></form></details></aside><main><div id="log"></div><div id="statusBar"></div><div id="sessionSkills" hidden></div><form id="f"><textarea id="q"></textarea></form></main><aside id="rightCol"><button id="toggle-worker-form"></button><form id="new-worker"><input id="worker-name"><select id="worker-mode"><option value="once">once</option></select><label id="worker-interval-label"><input id="worker-minutes"></label><textarea id="worker-goal"></textarea><div id="worker-skills" hidden></div><button type="submit">Start</button></form><p id="worker-form-status"></p><ul id="agents"></ul><p id="agentsEmpty"></p><details id="archived"><summary>A</summary><ul id="archive"></ul></details></aside></body>`;
+  const dom=new JSDOM(HTML,{runScripts:"outside-only",pretendToBeVisual:true});
+  const w=dom.window;
+  if(!w.CSS) w.CSS={escape:s=>String(s)};
+  const calls=[];
+  w.fetch=async(u,i)=>{calls.push(String(u));return {ok:true,status:200,json:async()=>({skills:[],workers:[],pending:[]})}};
+  w.eval(cs);
+  await new Promise(r=>setTimeout(r,30));
+  w.document.getElementById("skill-new").click();
+  w.document.getElementById("skill-name").value="N";
+  const f=w.document.getElementById("skill-form");
+  console.log("hidden?", f.hidden, "calls", calls);
+  f.dispatchEvent(new w.Event("submit"));
+  await new Promise(r=>setTimeout(r,30));
+  console.log("after calls", calls, "err", w.document.getElementById("skill-err").textContent);
+  w.close();
+});

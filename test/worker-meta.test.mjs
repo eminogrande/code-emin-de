@@ -40,6 +40,8 @@ test("worker-meta: record exposes only public fields", () => {
     runCount: 0,
     lastRunAt: null,
     lastAction: null,
+    skillIds: [],
+    usedSkills: [],
   });
   assert.ok(!("goal" in out));
 });
