@@ -15,6 +15,7 @@ Environment=SWARM_SOCK=/home/swarm/.pi-durable/swarm.sock
 Environment=SWARM_AUTH_DB=/home/swarm/.pi-durable/webauthn.sqlite
 Environment=WEBAUTHN_RP_ID=code.emin.de
 Environment=WEBAUTHN_ORIGIN=https://code.emin.de
+Environment=WEBAUTHN_ORIGINS=https://agent.emin.de,https://code.emin.de
 Environment=SWARM_WEB_PORT=3001
 ExecStart=/usr/bin/node --no-warnings /opt/pi-durable-swarm/src/web.mjs serve
 Restart=always
