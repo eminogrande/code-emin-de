@@ -351,6 +351,13 @@ Why separate from OptMem and never globally auto-injected: global skill dumps bl
 - **Frontend controls:** collapsible **Skills** panel in the left sidebar (create/edit/delete/attach), **Session Skills** chip bar above the composer (clearly distinguishes pinned vs on-demand loaded skills with 1-click select/deselect), worker-form skill checkboxes, and per-card badges + inline picker on recurring jobs.
 Tests: `test/skills.test.mjs`, `test/skills-ui.test.mjs`, `test/orchestrations.test.mjs`, `test/worker-meta.test.mjs`.
 
+### Agent Wallet & Connected x402 / `treg.to` Tools (`src/x402.mjs`)
+
+- **Why:** Paid API calls (x402 USDC endpoints like Pangram AI Detector or PaymentRequired Vault, and `treg.to` routed tools) need hard per-call and daily USD spend caps, SSRF/origin restrictions, role isolation, and zero prompt overhead when no tools are enabled — while keeping wallet secrets strictly server-side (`0600`).
+- **1-click Passkey wallet connect:** `#walletCard` in the right sidebar connects to `wallet.paymentrequired.com` via a 2-step approval flow (`POST /api/wallet-connect`), persists the returned key atomically to `<dataDir>/wallet-key.secret` (`0600`, never returned to the browser), displays live USDC balance (30s TTL cache + manual Refresh) and daily spend, and supports optional `PR_WALLET_KEY` / `X402_MAX_CALL_USD` (`0.25`) / `X402_DAILY_CAP_USD` (`2.00`) / `TREG_TOKEN` overrides.
+- **Connected Tools & fail-closed guardrails:** `<details id="x402Panel">` in the right sidebar provides quick-add presets (`pangram`, `vault`, `treg`), inline create/edit, enable toggle, and delete persisted atomically to `<dataDir>/x402-tools.json` (`0600`). `formatX402ToolIndex` emits `0` bytes when no enabled tools exist. Agents get `wallet_balance`, `list_x402_tools`, and `x402_call` (restricted to `lead`, non-security/non-marketing `orchestrator`, `coder`, and `watcher`) gated by fail-closed `x402-spend-guard` (`priority: 55`) in `src/hooks.mjs`.
+Tests: `test/x402.test.mjs`, `test/x402-ui.test.mjs`, `test/hooks.test.mjs`.
+
 ### Chat Composer Attachments (Drag-and-Drop / Copy-and-Paste Images & Files)
 
 There is no `Attach` button: simply **paste (`Ctrl/Cmd+V`)** or **drag-and-drop** anywhere on the page or composer:
@@ -468,6 +475,12 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 | `POST /orchestration-workers` | Create one-shot/recurring worker (`{ orchestrationId, name, role, goal, mode, everyMs? }`) |
 | `POST /orchestration-worker` | `{ workerId, action: "run" | "pause" | "resume" }` |
 | `GET /hooks` | Registered out-of-core guardrail & lifecycle hooks with live counters |
+| `GET /wallet` | Cached (30s TTL, `?refresh=1`) Agent Wallet USDC balance, address, and daily x402 spend ledger |
+| `POST /wallet-connect` | 2-step Nuri Wallet Passkey connect (persists `0600` secret server-side; never returns raw key) |
+| `GET /x402-tools` | Registered x402 / `treg.to` tools, spend ledger, and built-in presets |
+| `POST /x402-tools` | Validate and save/update a connected x402 or `treg.to` tool (`0600` atomic write) |
+| `POST /x402-tool-toggle` | Enable or disable a connected tool (`{ slug, enabled }`) |
+| `POST /x402-tool-delete` | Remove a connected tool (`{ slug }`) |
 | `GET /transcript?convId=1&max=40` | Bounded conversation transcript |
 | `POST /chat` | Submit user message (`{ text: string, images?: [{mimeType,data} base64] }`, validated non-empty unless images are attached; deterministic slash commands, `/btw`, `/reinforce`, steer, or Lead turn) |
 | `POST /cron` | Register a durable `ForeverWatchTask` watcher |
@@ -479,7 +492,8 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 ### Core Modules (`src/`)
 - `src/daemon.mjs` — Durable swarm orchestration (`Harness`, `SwarmDoc`, `RoleMetaDoc`, tools, `ForeverWatchTask`, `ForeverWorkTask`, Lead/worker lifecycle)
 - `src/orchestrations.mjs` — Pure validation/public shaping for named Leads, worker modes, intervals, and schedules
-- `src/hooks.mjs` — Out-of-core `HookRegistry`, manifest validator, and built-in deterministic security & verification guardrails
+- `src/hooks.mjs` — Out-of-core `HookRegistry`, manifest validator, and built-in deterministic security & verification guardrails (including `x402-spend-guard`)
+- `src/x402.mjs` — Agent Wallet (`wallet.paymentrequired.com`) client, 2-step Passkey connect (`0600` secret), connected x402 / `treg.to` tool store, SSRF/cap guards, and daily USD spend ledger
 - `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`) + 3-tier health probe
 - `src/models.mjs` — Open-weights model catalog, role roster, and 3-tier failover (`llmgateway` -> `allmodels` -> `local-llama` with explicit warning banner)
 - `src/prompts.mjs` & `config/APPEND_SYSTEM.md` — 486-byte V3 prompt floor, Verbatim Spec Rule, and per-role instructions

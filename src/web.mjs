@@ -434,6 +434,22 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 .skill-pick input,.pick-list input{width:auto;margin:0;flex:none}
 #skill-form{margin-top:.4rem}
 #skill-form[hidden]{display:none}
+/* --- wallet & x402 tools --- */
+#walletCard .wcard{border:1px solid var(--rule);border-radius:3px;padding:.45rem .5rem;background:var(--paper);display:flex;flex-direction:column;gap:.25rem}
+#walletCard .wrow{display:flex;align-items:center;justify-content:space-between;gap:.3rem}
+#walletCard .waddr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.7rem;color:var(--muted);word-break:break-all}
+#walletCard .wbal{font-weight:650;color:var(--heading);font-size:.9rem;font-variant-numeric:tabular-nums}
+#walletCard .wmeta{font-size:.72rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#walletCard .wacts{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.2rem}
+#walletCard .sact,#x402Panel .sact{appearance:none;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--heading);font:inherit;font-size:.72rem;padding:.18rem .42rem;cursor:pointer;text-decoration:none}
+#walletCard .sact:hover,#x402Panel .sact:hover{border-color:var(--accent)}
+#walletCard .sact[hidden]{display:none}
+#x402Panel summary{cursor:pointer;color:var(--heading);font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;font-weight:600;user-select:none}
+#x402Panel .tbadge{margin-left:.25rem}
+.x402-presets{display:flex;flex-wrap:wrap;gap:.25rem;margin:.4rem 0 .25rem}
+#x402List{list-style:none;margin:.4rem 0 0;padding:0;display:flex;flex-direction:column;gap:.3rem}
+#x402-form{margin-top:.4rem}
+#x402-form[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -531,6 +547,48 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     <details id="archived">
       <summary>Archived workers</summary>
       <ul id="archive"></ul>
+    </details>
+  </div>
+  <div class="sect" id="walletCard">
+    <h2>Agent Wallet</h2>
+    <div class="wcard">
+      <div class="wrow">
+        <span id="wallet-addr" class="waddr">Not connected</span>
+        <button type="button" id="wallet-copy" class="sact" hidden>Copy</button>
+      </div>
+      <span id="wallet-bal" class="wbal">USDC —</span>
+      <span id="wallet-spend" class="wmeta"></span>
+      <p id="wallet-status" class="empty" aria-live="polite"></p>
+      <div class="wacts">
+        <button type="button" id="wallet-refresh" class="sact">Refresh</button>
+        <button type="button" id="wallet-connect" class="sact">Connect Nuri Wallet</button>
+        <a id="wallet-approve-link" class="sact" target="_blank" rel="noopener noreferrer" hidden>Open approval</a>
+        <button type="button" id="wallet-confirm" class="sact" hidden>I approved</button>
+      </div>
+    </div>
+  </div>
+  <div class="sect">
+    <details id="x402Panel">
+      <summary>Connected Tools <span id="x402Count" class="tbadge">0</span></summary>
+      <div class="x402-presets">
+        <button type="button" class="sact" data-x402-preset="pangram">+ Pangram</button>
+        <button type="button" class="sact" data-x402-preset="vault">+ Vault</button>
+        <button type="button" class="sact" data-x402-preset="treg">+ treg.to</button>
+      </div>
+      <button type="button" id="x402-new" class="sact">+ Add tool</button>
+      <p id="x402-empty" class="empty">No connected tools yet.</p>
+      <ul id="x402List"></ul>
+      <form id="x402-form" class="mini-form" hidden>
+        <input id="x402-name" maxlength="80" required placeholder="Tool name" aria-label="Tool name">
+        <input id="x402-slug" maxlength="64" placeholder="slug (optional)" aria-label="Tool slug">
+        <select id="x402-protocol" aria-label="Protocol"><option value="x402">x402 (USDC)</option><option value="treg">treg.to</option></select>
+        <select id="x402-method" aria-label="HTTP method"><option value="POST">POST</option><option value="GET">GET</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option></select>
+        <input id="x402-url" maxlength="300" placeholder="https://... (treg defaults to https://treg.to)" aria-label="Tool URL">
+        <input id="x402-cap" type="number" step="0.01" min="0" max="10" value="0.10" placeholder="Max USD/call" aria-label="Max price USD">
+        <input id="x402-desc" maxlength="180" placeholder="Short description" aria-label="Tool description">
+        <p id="x402-err" class="skill-err" hidden aria-live="polite"></p>
+        <span><button type="submit">Save</button> <button type="button" id="x402-cancel">Cancel</button></span>
+      </form>
     </details>
   </div>
 </aside>
@@ -1482,6 +1540,8 @@ async function pollWorkers() {
     renderSkillsPanel();
     renderWorkerFormSkills();
     renderSessionSkills();
+    if (document.getElementById('walletCard')) pollWallet(false).catch(() => null);
+    if (document.getElementById('x402Panel')) pollX402Tools().catch(() => null);
     agentsEmpty.textContent = list.length ? '' : 'No running agents.';
   } catch (e) {
     // Surface the real poll failure instead of a silently stale/empty sidebar.
@@ -1692,6 +1752,380 @@ document.addEventListener('change', async (ev) => {
   } catch (e) {
     document.getElementById('worker-form-status').textContent = String(e.message || e);
     pick.checked = !pick.checked;
+  }
+});
+
+// ---- agent wallet & connected x402 / treg.to tools ----
+const X402_PRESET_MAP = {
+  pangram: {
+    slug: 'pangram',
+    name: 'Pangram AI Detector',
+    url: 'https://pangram.paymentrequired.com/v1/detect',
+    method: 'POST',
+    protocol: 'x402',
+    description: 'Detect AI-generated text via Pangram x402 API',
+    maxPriceUsd: 0.1,
+    enabled: true,
+  },
+  vault: {
+    slug: 'vault',
+    name: 'PaymentRequired Vault',
+    url: 'https://vault.paymentrequired.com/vault/list',
+    method: 'POST',
+    protocol: 'x402',
+    description: 'Access PaymentRequired Vault endpoints via x402',
+    maxPriceUsd: 0.01,
+    enabled: true,
+  },
+  treg: {
+    slug: 'treg',
+    name: 'treg.to Tool Catalog',
+    url: 'https://treg.to',
+    method: 'POST',
+    protocol: 'treg',
+    description: 'Browse treg.to catalog (free GET) and call routed paid tools',
+    maxPriceUsd: 0.1,
+    enabled: true,
+  },
+};
+let walletState = null;
+let pendingWalletReqId = '';
+let allX402Tools = [];
+let editingX402Slug = '';
+
+function fmtUsd(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '0.00';
+  return n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2);
+}
+
+function shortAddr(addr) {
+  const s = String(addr || '').trim();
+  if (!s) return '';
+  return s.length > 18 ? s.slice(0, 8) + '\u2026' + s.slice(-6) : s;
+}
+
+function renderWallet(w) {
+  const card = document.getElementById('walletCard');
+  if (!card || !w || typeof w.configured !== 'boolean') return;
+  walletState = w;
+  const addrEl = document.getElementById('wallet-addr');
+  const copyBtn = document.getElementById('wallet-copy');
+  const balEl = document.getElementById('wallet-bal');
+  const spendEl = document.getElementById('wallet-spend');
+  const statusEl = document.getElementById('wallet-status');
+  const connectBtn = document.getElementById('wallet-connect');
+  if (addrEl) {
+    addrEl.textContent = w.configured ? (shortAddr(w.address) || 'Connected') : 'Not connected';
+    addrEl.title = w.address ? String(w.address) : '';
+  }
+  if (copyBtn) {
+    copyBtn.hidden = !(w.configured && w.address);
+    copyBtn.dataset.addr = w.address ? String(w.address) : '';
+  }
+  if (balEl) {
+    if (!w.configured) {
+      balEl.textContent = 'USDC \u2014';
+    } else if (w.usdc !== null && w.usdc !== undefined) {
+      balEl.textContent = '$' + fmtUsd(w.usdc) + ' USDC' + (w.sats ? ' \u00b7 ' + w.sats + ' sats' : '');
+    } else {
+      balEl.textContent = 'USDC unavailable';
+    }
+  }
+  if (spendEl) {
+    const sp = w.spend || null;
+    spendEl.textContent = sp
+      ? ('Today: $' + fmtUsd(sp.usd) + ' / $' + fmtUsd(sp.dailyCapUsd) + ' \u00b7 cap $' + fmtUsd(sp.maxCallUsd) + '/call')
+      : '';
+  }
+  if (connectBtn) {
+    connectBtn.hidden = Boolean(w.configured);
+  }
+  if (statusEl && !pendingWalletReqId) {
+    statusEl.textContent = w.error ? String(w.error) : '';
+  }
+}
+
+async function pollWallet(refresh) {
+  const card = document.getElementById('walletCard');
+  if (!card) return null;
+  try {
+    const r = await fetch(refresh ? '/api/wallet?refresh=1' : '/api/wallet').catch(() => null);
+    if (!r || !r.ok) return null;
+    const d = await safeJson(r).catch(() => null);
+    if (d && !d._nonJson && typeof d.configured === 'boolean') renderWallet(d);
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeX402Tool(t) {
+  if (!t || !t.slug) return null;
+  return {
+    slug: String(t.slug),
+    name: String(t.name || t.slug),
+    url: String(t.url || ''),
+    method: String(t.method || 'POST'),
+    protocol: String(t.protocol || 'x402'),
+    description: String(t.description || ''),
+    maxPriceUsd: Number.isFinite(Number(t.maxPriceUsd)) ? Number(t.maxPriceUsd) : 0,
+    enabled: t.enabled !== false,
+  };
+}
+
+function renderX402Panel() {
+  const list = document.getElementById('x402List');
+  const count = document.getElementById('x402Count');
+  const empty = document.getElementById('x402-empty');
+  if (!list) return;
+  if (count) count.textContent = String(allX402Tools.length);
+  if (empty) empty.hidden = allX402Tools.length > 0;
+  const known = new Set(allX402Tools.map((t) => t.slug));
+  for (const li of Array.from(list.children)) if (!known.has(li.dataset.slug)) li.remove();
+  let after = null;
+  for (const t of allX402Tools) {
+    let li = list.querySelector('[data-slug="' + CSS.escape(t.slug) + '"]');
+    if (!li) {
+      li = document.createElement('li');
+      li.className = 'skill-item';
+      li.dataset.slug = t.slug;
+      const name = document.createElement('span'); name.className = 'sname';
+      const meta = document.createElement('span'); meta.className = 'sslug';
+      const desc = document.createElement('span'); desc.className = 'sdesc';
+      const acts = document.createElement('div'); acts.className = 'sacts';
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.dataset.x402Toggle = t.slug;
+      const toggleLabel = document.createElement('label');
+      toggleLabel.append(toggle, document.createTextNode(' enabled'));
+      const edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'sact'; edit.textContent = 'Edit';
+      edit.dataset.x402Edit = t.slug;
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'sact'; del.textContent = 'Delete';
+      del.dataset.x402Delete = t.slug;
+      acts.append(toggleLabel, edit, del);
+      li.append(name, meta, desc, acts);
+    }
+    li.querySelector('.sname').textContent = t.name;
+    li.querySelector('.sslug').textContent = t.slug + ' \u00b7 ' + t.protocol + ' \u00b7 $' + fmtUsd(t.maxPriceUsd);
+    li.querySelector('.sdesc').textContent = t.description;
+    li.querySelector('[data-x402-toggle]').checked = t.enabled !== false;
+    const want = after ? after.nextElementSibling : list.firstElementChild;
+    if (li !== want) list.insertBefore(li, want);
+    after = li;
+  }
+}
+
+async function pollX402Tools() {
+  const panel = document.getElementById('x402Panel');
+  if (!panel) return null;
+  try {
+    const r = await fetch('/api/x402-tools').catch(() => null);
+    if (!r || !r.ok) return null;
+    const d = await safeJson(r).catch(() => null);
+    if (d && !d._nonJson && Array.isArray(d.tools)) {
+      allX402Tools = d.tools.map(normalizeX402Tool).filter(Boolean);
+      renderX402Panel();
+    }
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+const x402Panel = document.getElementById('x402Panel');
+const x402Form = document.getElementById('x402-form');
+const x402Err = document.getElementById('x402-err');
+
+function showX402Error(msg) {
+  if (!x402Err) return;
+  x402Err.textContent = msg || '';
+  x402Err.hidden = !msg;
+}
+
+function openX402Form(slug) {
+  if (!x402Form) return;
+  editingX402Slug = slug || '';
+  const t = slug ? allX402Tools.find((x) => x.slug === slug) : null;
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setVal('x402-name', t ? t.name : '');
+  setVal('x402-slug', t ? t.slug : '');
+  setVal('x402-protocol', t ? t.protocol : 'x402');
+  setVal('x402-method', t ? t.method : 'POST');
+  setVal('x402-url', t ? t.url : '');
+  setVal('x402-cap', t ? String(t.maxPriceUsd) : '0.10');
+  setVal('x402-desc', t ? t.description : '');
+  showX402Error('');
+  x402Form.hidden = false;
+  if (x402Panel) x402Panel.open = true;
+}
+
+function closeX402Form() {
+  if (!x402Form) return;
+  editingX402Slug = '';
+  x402Form.hidden = true;
+  x402Form.reset();
+  showX402Error('');
+}
+
+document.getElementById('x402-new')?.addEventListener('click', () => openX402Form(''));
+document.getElementById('x402-cancel')?.addEventListener('click', closeX402Form);
+
+x402Form?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  showX402Error('');
+  const getVal = (id) => String(document.getElementById(id)?.value || '').trim();
+  const payload = {
+    slug: getVal('x402-slug') || undefined,
+    name: getVal('x402-name'),
+    protocol: getVal('x402-protocol') || 'x402',
+    method: getVal('x402-method') || 'POST',
+    url: getVal('x402-url') || undefined,
+    maxPriceUsd: Number(getVal('x402-cap') || '0.10'),
+    description: getVal('x402-desc'),
+    enabled: true,
+  };
+  if (!payload.name) { showX402Error('Name is required'); return; }
+  try {
+    const r = await fetch('/api/x402-tools', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const d = await safeJson(r);
+    if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Save failed');
+    closeX402Form();
+    await pollX402Tools();
+  } catch (e) { showX402Error(String(e.message || e)); }
+});
+
+document.getElementById('wallet-refresh')?.addEventListener('click', async () => {
+  const st = document.getElementById('wallet-status');
+  if (st) st.textContent = 'Refreshing\u2026';
+  await pollWallet(true);
+  if (st && st.textContent === 'Refreshing\u2026') st.textContent = '';
+});
+
+document.getElementById('wallet-copy')?.addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget;
+  const addr = btn?.dataset?.addr || walletState?.address || '';
+  if (!addr) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(addr);
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+  } catch {}
+});
+
+document.getElementById('wallet-connect')?.addEventListener('click', async () => {
+  const st = document.getElementById('wallet-status');
+  const link = document.getElementById('wallet-approve-link');
+  const confirmBtn = document.getElementById('wallet-confirm');
+  if (st) st.textContent = 'Starting Nuri Wallet connect\u2026';
+  try {
+    const r = await fetch('/api/wallet-connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await safeJson(r);
+    if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Connect failed');
+    if (d.status === 'done') {
+      pendingWalletReqId = '';
+      if (link) link.hidden = true;
+      if (confirmBtn) confirmBtn.hidden = true;
+      if (st) st.textContent = 'Wallet connected.';
+      await pollWallet(true);
+      return;
+    }
+    pendingWalletReqId = String(d.request_id || '');
+    if (d.approval_url && String(d.approval_url).toLowerCase().startsWith('https://')) {
+      if (link) { link.href = String(d.approval_url); link.hidden = false; }
+      try { window.open(String(d.approval_url), '_blank', 'noopener,noreferrer'); } catch {}
+    }
+    if (confirmBtn) confirmBtn.hidden = false;
+    if (st) st.textContent = 'Approve in Nuri Wallet, then click I approved.';
+  } catch (e) {
+    if (st) st.textContent = String(e.message || e);
+  }
+});
+
+document.getElementById('wallet-confirm')?.addEventListener('click', async () => {
+  const st = document.getElementById('wallet-status');
+  const link = document.getElementById('wallet-approve-link');
+  const confirmBtn = document.getElementById('wallet-confirm');
+  if (!pendingWalletReqId) return;
+  if (st) st.textContent = 'Checking approval\u2026';
+  try {
+    const r = await fetch('/api/wallet-connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: pendingWalletReqId }),
+    });
+    const d = await safeJson(r);
+    if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Approval check failed');
+    if (d.status === 'done') {
+      pendingWalletReqId = '';
+      if (link) link.hidden = true;
+      if (confirmBtn) confirmBtn.hidden = true;
+      if (st) st.textContent = 'Wallet connected.';
+      await pollWallet(true);
+    } else {
+      if (st) st.textContent = 'Waiting for approval\u2026';
+    }
+  } catch (e) {
+    if (st) st.textContent = String(e.message || e);
+  }
+});
+
+document.addEventListener('click', async (ev) => {
+  const presetBtn = ev.target.closest?.('[data-x402-preset]');
+  if (presetBtn) {
+    const preset = X402_PRESET_MAP[presetBtn.dataset.x402Preset];
+    if (!preset) return;
+    presetBtn.disabled = true;
+    showX402Error('');
+    try {
+      const r = await fetch('/api/x402-tools', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(preset) });
+      const d = await safeJson(r);
+      if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Preset add failed');
+      if (x402Panel) x402Panel.open = true;
+      await pollX402Tools();
+    } catch (e) {
+      showX402Error(String(e.message || e));
+    } finally {
+      presetBtn.disabled = false;
+    }
+    return;
+  }
+  const edit = ev.target.closest?.('[data-x402-edit]');
+  if (edit) { openX402Form(edit.dataset.x402Edit); return; }
+  const del = ev.target.closest?.('[data-x402-delete]');
+  if (del) {
+    const slug = del.dataset.x402Delete;
+    del.disabled = true;
+    showX402Error('');
+    try {
+      const r = await fetch('/api/x402-tool-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug }) });
+      const d = await safeJson(r);
+      if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Delete failed');
+      if (editingX402Slug === slug) closeX402Form();
+      await pollX402Tools();
+    } catch (e) {
+      showX402Error(String(e.message || e));
+      del.disabled = false;
+    }
+  }
+});
+
+document.addEventListener('change', async (ev) => {
+  const tog = ev.target.closest?.('[data-x402-toggle]');
+  if (!tog) return;
+  const slug = tog.dataset.x402Toggle;
+  const enabled = Boolean(tog.checked);
+  showX402Error('');
+  try {
+    const r = await fetch('/api/x402-tool-toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug, enabled }) });
+    const d = await safeJson(r);
+    if (!r.ok || !d || d.error) throw new Error((d && d.error) || 'Toggle failed');
+    await pollX402Tools();
+  } catch (e) {
+    showX402Error(String(e.message || e));
+    tog.checked = !enabled;
   }
 });
 
@@ -2236,6 +2670,52 @@ export async function startWebServer({
         const body = await readJsonLimited(req, 4096);
         const out = await unixRpc(sockPath, "POST", "/skill-delete", { slug: body.slug });
         workersCache = null;
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/wallet") {
+        const refresh = url.searchParams.get("refresh") === "1" || url.searchParams.get("refresh") === "true";
+        const out = await unixRpc(sockPath, "GET", refresh ? "/wallet?refresh=1" : "/wallet");
+        if (out && typeof out === "object") delete out.wallet_key;
+        return sendJson(out?.error && !("configured" in out) ? 500 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/wallet-connect") {
+        const body = await readJsonLimited(req, 4096);
+        const out = await unixRpc(sockPath, "POST", "/wallet-connect", {
+          requestId: body.requestId || body.request_id || undefined,
+        });
+        if (out && typeof out === "object") delete out.wallet_key;
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+      if (req.method === "GET" && url.pathname === "/api/x402-tools") {
+        const out = await unixRpc(sockPath, "GET", "/x402-tools");
+        return sendJson(out?.error ? 500 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/x402-tools") {
+        const body = await readJsonLimited(req, 16_384);
+        const out = await unixRpc(sockPath, "POST", "/x402-tools", {
+          slug: body.slug,
+          name: body.name,
+          url: body.url,
+          method: body.method,
+          protocol: body.protocol,
+          description: body.description,
+          maxPriceUsd: body.maxPriceUsd,
+          enabled: body.enabled,
+        });
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/x402-tool-toggle") {
+        const body = await readJsonLimited(req, 4096);
+        const out = await unixRpc(sockPath, "POST", "/x402-tool-toggle", {
+          slug: body.slug,
+          enabled: body.enabled,
+        });
+        return sendJson(out?.error ? 400 : 200, out);
+      }
+      if (req.method === "POST" && url.pathname === "/api/x402-tool-delete") {
+        const body = await readJsonLimited(req, 4096);
+        const out = await unixRpc(sockPath, "POST", "/x402-tool-delete", { slug: body.slug });
         return sendJson(out?.error ? 400 : 200, out);
       }
 

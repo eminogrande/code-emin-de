@@ -48,6 +48,7 @@ import { classifyUserPrompt, triageWatcherEvent } from "./triage.mjs";
 import { createSupervisor, SUPERVISOR_DEFAULTS } from "./supervisor.mjs";
 import { describeWorker, sortWorkers } from "./worker-meta.mjs";
 import { createSkillStore, formatPinnedSkills, formatSkillIndex } from "./skills.mjs";
+import { createX402Store, formatX402ToolIndex } from "./x402.mjs";
 
 export const SwarmDoc = defineDoc({
   kind: "swarm.registry",
@@ -157,6 +158,9 @@ function roleToolNames(role, preset = "custom") {
         "bash",
         "list_skills",
         "load_skill",
+        "wallet_balance",
+        "list_x402_tools",
+        "x402_call",
       ];
     case "orchestrator":
       if (preset === "security") {
@@ -176,6 +180,8 @@ function roleToolNames(role, preset = "custom") {
           "bash",
           "list_skills",
           "load_skill",
+          "wallet_balance",
+          "list_x402_tools",
         ];
       }
       if (preset === "marketing") {
@@ -196,6 +202,8 @@ function roleToolNames(role, preset = "custom") {
           "read",
           "list_skills",
           "load_skill",
+          "wallet_balance",
+          "list_x402_tools",
         ];
       }
       return [
@@ -219,21 +227,24 @@ function roleToolNames(role, preset = "custom") {
         "bash",
         "list_skills",
         "load_skill",
+        "wallet_balance",
+        "list_x402_tools",
+        "x402_call",
       ];
     case "coder":
-      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review", "list_skills", "load_skill"];
+      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review", "list_skills", "load_skill", "wallet_balance", "list_x402_tools", "x402_call"];
     case "reviewer":
     case "planner":
-      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
+      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
     case "support":
     case "social":
-      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts", "list_skills", "load_skill"];
+      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
     case "watcher":
-      return ["read", "bash", "bus_send", "bus_inbox", "save_draft", "list_skills", "load_skill"];
+      return ["read", "bash", "bus_send", "bus_inbox", "save_draft", "list_skills", "load_skill", "wallet_balance", "list_x402_tools", "x402_call"];
     case "btw":
-      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall", "list_skills", "load_skill"];
+      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
     default:
-      return ["read", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
+      return ["read", "bus_inbox", "read_sibling", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
   }
 }
 
@@ -283,6 +294,7 @@ export async function openSwarmDaemon({
   onReport,
   hooks: customHooks = [],
   probeCredits = probeProviderHealth,
+  x402: x402Opts = {},
 } = {}) {
   const supervisorOpts = { ...SUPERVISOR_DEFAULTS, ...supervisorOverride };
   if (!dataDir || !workspaceDir) throw new Error("openSwarmDaemon requires dataDir and workspaceDir");
@@ -294,6 +306,7 @@ export async function openSwarmDaemon({
   const busPath = join(dataDir, "bus.sqlite");
   const memoryDir = join(dataDir, "optmem");
   const skills = createSkillStore({ skillsDir: join(dataDir, "skills") });
+  const x402 = createX402Store({ dataDir, ...x402Opts });
 
   const bus = openAgentBus(busPath);
   const wakeLines = Number(process.env.OPTMEM_WAKE_LINES) || 24;
@@ -304,8 +317,9 @@ export async function openSwarmDaemon({
   let harnessRef = null;
   const yieldRetries = new Map(); // convId -> count
   const syncedMemoryVersion = new Map(); // convId -> optmem version last injected
-  const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${pinned}`
+  const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${x402Version}|${pinned}`
   let skillsVersion = 0;
+  let x402Version = 0;
   let cachedWakeVersion = -1;
   let cachedWakeBlock = "";
 
@@ -353,7 +367,8 @@ export async function openSwarmDaemon({
     const owner = orch || skillOwnerFor({ workers: swarm.workers }, convId);
     const pinned = normalizeSkillIds(owner?.skillIds || []);
     const memVer = await optmem.refreshVersion();
-    const sig = `${memVer}|${skillsVersion}|${pinned.join(",")}`;
+    const curX402Ver = x402Version + x402.getVersion();
+    const sig = `${memVer}|${skillsVersion}|${curX402Ver}|${pinned.join(",")}`;
     if (!force && syncedSkillSignature.get(convId) === sig) return;
     const base = orch && convId !== ROOT_CONVERSATION_ID
       ? buildOrchestrationInstructions({
@@ -365,8 +380,8 @@ export async function openSwarmDaemon({
           instructions: orch.instructions || "",
         })
       : ROLE_INSTRUCTIONS[meta.role || "lead"] || ROLE_INSTRUCTIONS.lead;
-    const all = await skills.list();
-    const full = `${await composeInstructionsWithMemory(base)}${formatPinnedSkills(all, pinned)}${formatSkillIndex(all)}`;
+    const [all, enabledX402] = await Promise.all([skills.list(), x402.listEnabled()]);
+    const full = `${await composeInstructionsWithMemory(base)}${formatPinnedSkills(all, pinned)}${formatSkillIndex(all)}${formatX402ToolIndex(enabledX402)}`;
     await harnessRef.commit(async (tx) => {
       await configure(tx, convId, { instructions: full });
     }, BACKGROUND_CONTEXT);
@@ -1274,6 +1289,77 @@ export async function openSwarmDaemon({
     },
   });
 
+  const walletBalanceTool = defineTool({
+    name: "wallet_balance",
+    description: "Check Agent Wallet (wallet.paymentrequired.com) USDC balance, address, and daily x402 spend cap usage.",
+    replay: "safe",
+    parameters: {
+      type: "object",
+      properties: {
+        refresh: { type: "boolean", description: "Bypass 30s balance cache." },
+      },
+    },
+    async execute(args) {
+      const status = await x402.getWalletStatus({ refresh: Boolean(args?.refresh) });
+      return { output: [{ type: "text", text: JSON.stringify(status) }] };
+    },
+  });
+
+  const listX402ToolsTool = defineTool({
+    name: "list_x402_tools",
+    description: "List connected x402 / treg.to paid tools with slugs, protocols, per-call caps, and remaining daily USD budget.",
+    replay: "safe",
+    parameters: {
+      type: "object",
+      properties: {
+        includeDisabled: { type: "boolean", description: "Include disabled tools." },
+      },
+    },
+    async execute(args) {
+      const [tools, spend] = await Promise.all([
+        args?.includeDisabled ? x402.list() : x402.listEnabled(),
+        x402.getSpend(),
+      ]);
+      return { output: [{ type: "text", text: JSON.stringify({ tools, spend }) }] };
+    },
+  });
+
+  const x402CallTool = defineTool({
+    name: "x402_call",
+    description: "Call a registered & enabled x402 or treg.to tool by slug with enforced per-call and daily USD caps (optional dryRun).",
+    replay: "unsafe",
+    parameters: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "Registered tool slug (from list_x402_tools)." },
+        path: { type: "string", description: "Optional relative path (no '..' or host override; for treg: 'catalog/...' for free GET or tool route)." },
+        query: { type: "object", description: "Optional query string key/value pairs." },
+        body: { description: "Optional JSON request body." },
+        maxPriceUsd: { type: "number", description: "Optional per-call cap override (cannot exceed tool/global cap)." },
+        dryRun: { type: "boolean", description: "Estimate/preview without spending USDC." },
+      },
+      required: ["slug"],
+    },
+    async execute(args, api, context) {
+      const meta = await api.snapshot(RoleMetaDoc, api.conversationId, context).catch(() => null);
+      const caller = meta?.workerId || meta?.role || "lead";
+      try {
+        const res = await x402.callTool({
+          slug: args.slug,
+          path: args.path,
+          query: args.query,
+          body: args.body,
+          maxPriceUsd: args.maxPriceUsd,
+          dryRun: Boolean(args.dryRun),
+          caller,
+        });
+        return { isError: !res.ok, output: [{ type: "text", text: JSON.stringify(res) }] };
+      } catch (err) {
+        return { isError: true, output: [{ type: "text", text: JSON.stringify({ ok: false, error: err?.message || String(err) }) }] };
+      }
+    },
+  });
+
   const listAgentsTool = defineTool({
     name: "list_agents",
     description: "List all durable Agent-Orchestrators (General, repo owners, marketers, security reviewers) with id, name, group, preset, cwd, and state.",
@@ -1421,6 +1507,7 @@ export async function openSwarmDaemon({
   // Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
   const hookRegistry = new HookRegistry(
     createBuiltinGuardHooks({
+      x402,
       onYieldHardTestGate: async (answer, { meta, api }) => {
         if (!meta?.requireVerified) return;
         const txt = extractAssistantText(answer);
@@ -1515,6 +1602,9 @@ export async function openSwarmDaemon({
       memoryRecallTool,
       listSkillsTool,
       loadSkillTool,
+      walletBalanceTool,
+      listX402ToolsTool,
+      x402CallTool,
       scheduleForeverTool,
     ],
     hooks: [
@@ -1792,6 +1882,7 @@ export async function openSwarmDaemon({
     hooks: hookRegistry,
     supervisor,
     optmem,
+    x402,
     workspaceDir,
     dataDir,
 
@@ -2054,6 +2145,36 @@ export async function openSwarmDaemon({
         }
       }, BACKGROUND_CONTEXT);
       for (const convId of new Set(affected)) await refreshSkillContext(convId, { force: true }).catch(() => {});
+      return out;
+    },
+
+    async getWalletStatus(opts) {
+      return x402.getWalletStatus(opts);
+    },
+
+    async connectWallet(opts) {
+      return x402.connectWallet(opts);
+    },
+
+    async listX402Tools() {
+      return x402.list();
+    },
+
+    async saveX402Tool(input) {
+      const saved = await x402.save(input);
+      x402Version += 1;
+      return saved;
+    },
+
+    async toggleX402Tool(slug, enabled) {
+      const updated = await x402.setEnabled(slug, enabled);
+      x402Version += 1;
+      return updated;
+    },
+
+    async deleteX402Tool(slug) {
+      const out = await x402.remove(slug);
+      x402Version += 1;
       return out;
     },
 

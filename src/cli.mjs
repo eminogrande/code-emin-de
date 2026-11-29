@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { openSwarmDaemon } from "./daemon.mjs";
+import { X402_PRESETS } from "./x402.mjs";
 
 // Load .env if present (local/VPS env_file already populates process.env in Docker)
 try {
@@ -103,6 +104,46 @@ export async function startUnixSocketServer({
         const body = await readJsonBody(req);
         try {
           return send(200, await daemon.deleteSkill(body.slug));
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
+      }
+      if (req.method === "GET" && url.pathname === "/wallet") {
+        const refresh = url.searchParams.get("refresh") === "1" || url.searchParams.get("refresh") === "true";
+        return send(200, await daemon.getWalletStatus({ refresh }));
+      }
+      if (req.method === "POST" && url.pathname === "/wallet-connect") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, await daemon.connectWallet({ requestId: body.requestId || body.request_id }));
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
+      }
+      if (req.method === "GET" && url.pathname === "/x402-tools") {
+        const [tools, spend] = await Promise.all([daemon.listX402Tools(), daemon.x402.getSpend()]);
+        return send(200, { tools, spend, presets: Object.values(X402_PRESETS) });
+      }
+      if (req.method === "POST" && url.pathname === "/x402-tools") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, { tool: await daemon.saveX402Tool(body) });
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
+      }
+      if (req.method === "POST" && url.pathname === "/x402-tool-toggle") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, { tool: await daemon.toggleX402Tool(body.slug, body.enabled) });
+        } catch (err) {
+          return send(400, { error: err?.message || String(err) });
+        }
+      }
+      if (req.method === "POST" && url.pathname === "/x402-tool-delete") {
+        const body = await readJsonBody(req);
+        try {
+          return send(200, await daemon.deleteX402Tool(body.slug));
         } catch (err) {
           return send(400, { error: err?.message || String(err) });
         }

@@ -189,3 +189,94 @@ test("4. Security fail-closed on throwing beforeTool + isolated onError observer
   assert.equal(faultyStats?.errors, 1);
   assert.equal(faultyStats?.invocations, 1);
 });
+
+test("5. x402-spend-guard enforces role allowlist, registered+enabled tool, per-call cap, daily cap, and fail-closed", async () => {
+  // Without x402 store: fails closed for allowed role, blocks restricted roles
+  const regNoStore = new HookRegistry(createBuiltinGuardHooks());
+  const guardMeta = regNoStore.list().find((h) => h.id === "x402-spend-guard");
+  assert.equal(guardMeta?.priority, 55);
+  assert.deepEqual(guardMeta?.events, ["beforeTool"]);
+
+  for (const meta of [
+    { role: "btw" },
+    { role: "reviewer" },
+    { role: "planner" },
+    { role: "support" },
+    { role: "social" },
+    { role: "orchestrator", preset: "security" },
+    { role: "orchestrator", preset: "marketing" },
+  ]) {
+    const blocked = await regNoStore.runBeforeTool({ name: "x402_call", arguments: { slug: "pangram" } }, { meta });
+    assert.equal(blocked?.blockedBy, "x402-spend-guard");
+    assert.match(blocked?.block || "", /cannot execute paid x402_call/);
+  }
+
+  const failClosed = await regNoStore.runBeforeTool(
+    { name: "x402_call", arguments: { slug: "pangram" } },
+    { meta: { role: "lead" } },
+  );
+  assert.equal(failClosed?.blockedBy, "x402-spend-guard");
+  assert.match(failClosed?.block || "", /failed closed/);
+
+  // With mock x402 store
+  let spendState = { day: "2026-11-29", usd: 0.5, dailyCapUsd: 2.0, maxCallUsd: 0.25, calls: 2, remainingUsd: 1.5 };
+  const tools = new Map([
+    ["pangram", { slug: "pangram", protocol: "x402", maxPriceUsd: 0.1, enabled: true }],
+    ["disabled-tool", { slug: "disabled-tool", protocol: "x402", maxPriceUsd: 0.1, enabled: false }],
+    ["treg", { slug: "treg", protocol: "treg", maxPriceUsd: 0.1, enabled: true }],
+  ]);
+  const mockX402 = {
+    async get(slug) { return tools.get(slug) || null; },
+    async getSpend() { return spendState; },
+  };
+  const reg = new HookRegistry(createBuiltinGuardHooks({ x402: mockX402 }));
+
+  // Allowed roles pass when tool enabled & within cap
+  for (const meta of [
+    { role: "lead" },
+    { role: "coder" },
+    { role: "watcher" },
+    { role: "orchestrator", preset: "repo" },
+  ]) {
+    const ok = await reg.runBeforeTool(
+      { name: "x402_call", arguments: { slug: "pangram", maxPriceUsd: 0.08 } },
+      { meta },
+    );
+    assert.equal(ok, undefined, `role ${meta.role} should be allowed`);
+  }
+
+  // Unknown & disabled slug blocked
+  const unk = await reg.runBeforeTool({ name: "x402_call", arguments: { slug: "missing" } }, { meta: { role: "lead" } });
+  assert.equal(unk?.blockedBy, "x402-spend-guard");
+  assert.match(unk?.block || "", /Unknown x402 tool/);
+
+  const dis = await reg.runBeforeTool({ name: "x402_call", arguments: { slug: "disabled-tool" } }, { meta: { role: "lead" } });
+  assert.equal(dis?.blockedBy, "x402-spend-guard");
+  assert.match(dis?.block || "", /disabled/);
+
+  // Over per-tool cap blocked
+  const over = await reg.runBeforeTool(
+    { name: "x402_call", arguments: { slug: "pangram", maxPriceUsd: 0.15 } },
+    { meta: { role: "lead" } },
+  );
+  assert.equal(over?.blockedBy, "x402-spend-guard");
+  assert.match(over?.block || "", /exceeds tool/);
+
+  // Exhausted daily cap blocks paid calls, but still allows dryRun & free treg catalog
+  spendState = { day: "2026-11-29", usd: 2.0, dailyCapUsd: 2.0, maxCallUsd: 0.25, calls: 20, remainingUsd: 0 };
+  const exhausted = await reg.runBeforeTool({ name: "x402_call", arguments: { slug: "pangram" } }, { meta: { role: "lead" } });
+  assert.equal(exhausted?.blockedBy, "x402-spend-guard");
+  assert.match(exhausted?.block || "", /Daily x402 spend cap .* exhausted/);
+
+  const dryOk = await reg.runBeforeTool(
+    { name: "x402_call", arguments: { slug: "pangram", dryRun: true } },
+    { meta: { role: "lead" } },
+  );
+  assert.equal(dryOk, undefined);
+
+  const freeCatalog = await reg.runBeforeTool(
+    { name: "x402_call", arguments: { slug: "treg", path: "catalog/list" } },
+    { meta: { role: "lead" } },
+  );
+  assert.equal(freeCatalog, undefined);
+});
