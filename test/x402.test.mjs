@@ -18,8 +18,8 @@ function makeTempDir(prefix = "x402-test-") {
 }
 
 test("1. Presets, URL SSRF guards, relative path checks, and tool input validation", () => {
-  assert.equal(X402_PRESETS.pangram.url, "https://pangram.paymentrequired.com/v1/detect");
-  assert.equal(X402_PRESETS.pangram.maxPriceUsd, 0.1);
+  assert.equal(X402_PRESETS.slop.url, "https://slop.paymentrequired.com/v1/detect");
+  assert.equal(X402_PRESETS.slop.maxPriceUsd, 0.1);
   assert.equal(X402_PRESETS.vault.url, "https://vault.paymentrequired.com/vault/list");
   assert.equal(X402_PRESETS.vault.maxPriceUsd, 0.01);
   assert.equal(X402_PRESETS.treg.url, "https://treg.to");
@@ -90,8 +90,8 @@ test("2. Atomic 0600 store persistence, CRUD, version bump, and zero-byte prompt
     assert.deepEqual(await store.list(), []);
     assert.equal(formatX402ToolIndex([]), "");
 
-    const saved = await store.save(X402_PRESETS.pangram);
-    assert.equal(saved.slug, "pangram");
+    const saved = await store.save(X402_PRESETS.slop);
+    assert.equal(saved.slug, "slop");
     assert.equal(store.getVersion(), 1);
 
     const mode = statSync(store.storePath).mode & 0o777;
@@ -99,11 +99,11 @@ test("2. Atomic 0600 store persistence, CRUD, version bump, and zero-byte prompt
 
     const idx = formatX402ToolIndex(await store.listEnabled());
     assert.match(idx, /CONNECTED PAID TOOLS/);
-    assert.match(idx, /pangram \[x402, cap \$0\.10\]/);
+    assert.match(idx, /slop \[x402, cap \$0\.10\]/);
     assert.ok(idx.length <= 1000);
 
     // Disabling hides tool from enabled index (0 bytes when none enabled)
-    await store.setEnabled("pangram", false);
+    await store.setEnabled("slop", false);
     assert.equal(store.getVersion(), 2);
     assert.deepEqual(await store.listEnabled(), []);
     assert.equal(formatX402ToolIndex(await store.listEnabled()), "");
@@ -122,10 +122,10 @@ test("2. Atomic 0600 store persistence, CRUD, version bump, and zero-byte prompt
     assert.ok(bigIdx.endsWith("…"));
 
     // Remove
-    const removed = await store.remove("pangram");
-    assert.deepEqual(removed, { ok: true, slug: "pangram" });
+    const removed = await store.remove("slop");
+    assert.deepEqual(removed, { ok: true, slug: "slop" });
     assert.equal(store.getVersion(), 3);
-    assert.equal(await store.get("pangram"), null);
+    assert.equal(await store.get("slop"), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -275,12 +275,12 @@ test("4. callTool x402: cap enforcement, dryRun, spend ledger, wallet cache inva
       now: () => clock,
     });
 
-    await store.save(X402_PRESETS.pangram);
+    await store.save(X402_PRESETS.slop);
     await store.getWalletStatus();
     assert.equal(balanceHits, 1);
 
     // dryRun records zero spend and passes dry_run: true
-    const dry = await store.callTool({ slug: "pangram", body: { text: "hello" }, dryRun: true });
+    const dry = await store.callTool({ slug: "slop", body: { text: "hello" }, dryRun: true });
     assert.equal(dry.ok, true);
     assert.equal(dry.dryRun, true);
     assert.equal(dry.paidUsd, 0);
@@ -289,7 +289,7 @@ test("4. callTool x402: cap enforcement, dryRun, spend ledger, wallet cache inva
     assert.equal((await store.getSpend()).usd, 0);
 
     // Real paid call records spend & invalidates wallet cache
-    const res1 = await store.callTool({ slug: "pangram", body: { text: "detect me" }, maxPriceUsd: 0.09, caller: "lead" });
+    const res1 = await store.callTool({ slug: "slop", body: { text: "detect me" }, maxPriceUsd: 0.09, caller: "lead" });
     assert.equal(res1.ok, true);
     assert.equal(res1.paidUsd, 0.08);
     assert.equal(res1.effectiveCapUsd, 0.09);
@@ -302,7 +302,7 @@ test("4. callTool x402: cap enforcement, dryRun, spend ledger, wallet cache inva
     assert.equal(balanceHits, 2);
 
     // Second paid call is automatically capped to remaining daily budget ($0.07)
-    const res2 = await store.callTool({ slug: "pangram", body: { text: "second" } });
+    const res2 = await store.callTool({ slug: "slop", body: { text: "second" } });
     assert.equal(payCalls[2].max_amount, "0.07");
     assert.equal(res2.effectiveCapUsd, 0.07);
     assert.equal((await store.getSpend()).usd, 0.16);
@@ -310,7 +310,7 @@ test("4. callTool x402: cap enforcement, dryRun, spend ledger, wallet cache inva
 
     // Third paid call blocked because daily cap exhausted
     await assert.rejects(
-      () => store.callTool({ slug: "pangram", body: { text: "third" } }),
+      () => store.callTool({ slug: "slop", body: { text: "third" } }),
       /Daily x402 spend cap .* exhausted/,
     );
 
@@ -319,13 +319,13 @@ test("4. callTool x402: cap enforcement, dryRun, spend ledger, wallet cache inva
     assert.equal((await store.getSpend()).usd, 0);
 
     // Truncates responses > 16KB
-    const big = await store.callTool({ slug: "pangram", body: { huge: true } });
+    const big = await store.callTool({ slug: "slop", body: { huge: true } });
     assert.equal(big.truncated, true);
     assert.ok(Buffer.byteLength(big.data, "utf8") <= MAX_RESPONSE_BYTES);
 
     // Path traversal rejected
-    await assert.rejects(() => store.callTool({ slug: "pangram", path: "../evil" }), /'\.\.'/);
-    await assert.rejects(() => store.callTool({ slug: "pangram", path: "https://evil.com/x" }), /relative/);
+    await assert.rejects(() => store.callTool({ slug: "slop", path: "../evil" }), /'\.\.'/);
+    await assert.rejects(() => store.callTool({ slug: "slop", path: "https://evil.com/x" }), /relative/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -24,13 +24,13 @@ export const CALL_TIMEOUT_MS = 15_000;
 export const MAX_RESPONSE_BYTES = 16_384;
 
 export const X402_PRESETS = Object.freeze({
-  pangram: Object.freeze({
-    slug: "pangram",
-    name: "Pangram AI Detector",
-    url: "https://pangram.paymentrequired.com/v1/detect",
+  slop: Object.freeze({
+    slug: "slop",
+    name: "Slop AI Detector",
+    url: "https://slop.paymentrequired.com/v1/detect",
     method: "POST",
     protocol: "x402",
-    description: "Detect AI-generated text via Pangram x402 API",
+    description: "Detect AI-generated text via slop.paymentrequired.com x402 API",
     maxPriceUsd: 0.1,
     enabled: true,
   }),

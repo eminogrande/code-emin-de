@@ -9,6 +9,10 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ### Features & Fixes (2026-11-29)
 
+- **Wallet BTC + USDC balance display, `slop.paymentrequired.com` preset & configurable Passkey enroll TTL (`src/web.mjs`, `src/x402.mjs`, `test/x402.test.mjs`, `test/x402-ui.test.mjs`, `README.md`):**
+  - Always show both USDC and Bitcoin (`BTC` + `sats`) balances in `#walletCard`.
+  - Renamed AI detector preset to `slop` (`https://slop.paymentrequired.com/v1/detect`).
+  - Extended `node src/web.mjs enroll <label> [origin] [ttlMinutes]` (default 120 min, max 1440 min).
 - **Agent Wallet (`wallet.paymentrequired.com`) + Connected x402 / `treg.to` Tools (`src/x402.mjs`, `src/hooks.mjs`, `src/daemon.mjs`, `src/cli.mjs`, `src/web.mjs`, `.env.example`, `test/x402.test.mjs`, `test/x402-ui.test.mjs`, `test/hooks.test.mjs`, `README.md`):**
   - WHY: Agents need bounded, auditable access to paid x402 APIs (Pangram, PaymentRequired Vault) and `treg.to` routed tools with zero prompt bloat when unused, strict SSRF/role/spend guardrails, and 1-click Passkey wallet onboarding without ever exposing raw wallet keys to the browser.
   - Added stdlib-only `src/x402.mjs` with atomic `0600` persistence (`<dataDir>/x402-tools.json` + `<dataDir>/wallet-key.secret`), 30s cached `/v1/balance` status, 2-step `connectWallet` flow (never leaks `wallet_key`), strict HTTPS/non-private-IP validation, `X402_PRESETS` (`pangram`, `vault`, `treg`), per-call and daily USD spend caps, 16KB response truncation, `treg.to` free `catalog/` GET + `X-Treg-Cost-Micro` ledger, and zero-byte `formatX402ToolIndex` when empty.

@@ -128,7 +128,7 @@ test("1. Wallet & x402 HTTP proxies: Passkey required, pass-through, wallet_key 
       if (req.method === "GET" && req.url === "/x402-tools") {
         return res.end(
           JSON.stringify({
-            tools: [{ slug: "pangram", name: "Pangram", url: "https://pangram.paymentrequired.com/v1/detect", method: "POST", protocol: "x402", maxPriceUsd: 0.1, enabled: true }],
+            tools: [{ slug: "slop", name: "Slop AI Detector", url: "https://slop.paymentrequired.com/v1/detect", method: "POST", protocol: "x402", maxPriceUsd: 0.1, enabled: true }],
           }),
         );
       }
@@ -210,7 +210,7 @@ test("1. Wallet & x402 HTTP proxies: Passkey required, pass-through, wallet_key 
     const rtog = await fetch(url("/api/x402-tool-toggle"), {
       method: "POST",
       headers: H,
-      body: JSON.stringify({ slug: "pangram", enabled: false }),
+      body: JSON.stringify({ slug: "slop", enabled: false }),
     });
     assert.equal(rtog.status, 200);
 
@@ -335,6 +335,7 @@ test("2. Wallet card & x402 panel live in #rightCol, support 1-click Passkey con
     doc.getElementById("wallet-confirm").click();
     await flush();
     assert.match(doc.getElementById("wallet-bal").textContent, /\$7\.50 USDC/);
+    assert.match(doc.getElementById("wallet-bal").textContent, /BTC/);
     assert.match(doc.getElementById("wallet-spend").textContent, /\$0\.12 \/ \$2\.00/);
     assert.equal(doc.getElementById("wallet-connect").hidden, true);
     assert.equal(doc.getElementById("wallet-copy").hidden, false);
@@ -350,21 +351,21 @@ test("2. Wallet card & x402 panel live in #rightCol, support 1-click Passkey con
     assert.equal(first.querySelector(".sname").textContent, "<img src=x onerror=alert(1)>");
     assert.equal(first.querySelector(".sname").children.length, 0);
 
-    // Quick-add preset button (+ Pangram)
-    doc.querySelector('[data-x402-preset="pangram"]').click();
+    // Quick-add preset button (+ Slop)
+    doc.querySelector('[data-x402-preset="slop"]').click();
     await flush();
     assert.equal(doc.getElementById("x402Count").textContent, "2");
-    assert.ok(doc.querySelector('#x402List li[data-slug="pangram"]'));
+    assert.ok(doc.querySelector('#x402List li[data-slug="slop"]'));
 
     // Toggle checkbox
-    const cb = doc.querySelector('[data-x402-toggle="pangram"]');
+    const cb = doc.querySelector('[data-x402-toggle="slop"]');
     cb.checked = false;
     cb.dispatchEvent(new w.Event("change", { bubbles: true }));
     await flush();
-    assert.deepEqual(calls.filter((c) => c.url === "/api/x402-tool-toggle").pop().body, { slug: "pangram", enabled: false });
+    assert.deepEqual(calls.filter((c) => c.url === "/api/x402-tool-toggle").pop().body, { slug: "slop", enabled: false });
 
     // Edit & form draft survives poll
-    doc.querySelector('[data-x402-edit="pangram"]').click();
+    doc.querySelector('[data-x402-edit="slop"]').click();
     assert.equal(doc.getElementById("x402-form").hidden, false);
     doc.getElementById("x402-desc").value = "draft description";
     await w.eval("pollWorkers()");
@@ -377,9 +378,9 @@ test("2. Wallet card & x402 panel live in #rightCol, support 1-click Passkey con
     await flush();
     assert.equal(doc.getElementById("x402-form").hidden, true);
 
-    doc.querySelector('[data-x402-delete="pangram"]').click();
+    doc.querySelector('[data-x402-delete="slop"]').click();
     await flush();
-    assert.equal(doc.querySelector('#x402List li[data-slug="pangram"]'), null);
+    assert.equal(doc.querySelector('#x402List li[data-slug="slop"]'), null);
   } finally {
     w.close();
   }

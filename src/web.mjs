@@ -556,7 +556,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
         <span id="wallet-addr" class="waddr">Not connected</span>
         <button type="button" id="wallet-copy" class="sact" hidden>Copy</button>
       </div>
-      <span id="wallet-bal" class="wbal">USDC —</span>
+      <span id="wallet-bal" class="wbal">USDC — · BTC —</span>
       <span id="wallet-spend" class="wmeta"></span>
       <p id="wallet-status" class="empty" aria-live="polite"></p>
       <div class="wacts">
@@ -571,7 +571,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     <details id="x402Panel">
       <summary>Connected Tools <span id="x402Count" class="tbadge">0</span></summary>
       <div class="x402-presets">
-        <button type="button" class="sact" data-x402-preset="pangram">+ Pangram</button>
+        <button type="button" class="sact" data-x402-preset="slop">+ Slop</button>
         <button type="button" class="sact" data-x402-preset="vault">+ Vault</button>
         <button type="button" class="sact" data-x402-preset="treg">+ treg.to</button>
       </div>
@@ -1757,13 +1757,13 @@ document.addEventListener('change', async (ev) => {
 
 // ---- agent wallet & connected x402 / treg.to tools ----
 const X402_PRESET_MAP = {
-  pangram: {
-    slug: 'pangram',
-    name: 'Pangram AI Detector',
-    url: 'https://pangram.paymentrequired.com/v1/detect',
+  slop: {
+    slug: 'slop',
+    name: 'Slop AI Detector',
+    url: 'https://slop.paymentrequired.com/v1/detect',
     method: 'POST',
     protocol: 'x402',
-    description: 'Detect AI-generated text via Pangram x402 API',
+    description: 'Detect AI-generated text via slop.paymentrequired.com x402 API',
     maxPriceUsd: 0.1,
     enabled: true,
   },
@@ -1805,6 +1805,15 @@ function shortAddr(addr) {
   return s.length > 18 ? s.slice(0, 8) + '\u2026' + s.slice(-6) : s;
 }
 
+function fmtBtcBalance(btc, sats) {
+  const sNum = sats !== null && sats !== undefined && sats !== '' ? Number(sats) : NaN;
+  const bNum = btc !== null && btc !== undefined && btc !== '' ? Number(btc) : (Number.isFinite(sNum) ? sNum / 1e8 : NaN);
+  if (!Number.isFinite(bNum) && !Number.isFinite(sNum)) return 'BTC \u2014';
+  const btcStr = Number.isFinite(bNum) ? (bNum === 0 ? '0' : bNum.toFixed(8).replace(/0+$/, '').replace(/\.$/, '')) : '0';
+  const satsInt = Number.isFinite(sNum) ? Math.round(sNum) : Math.round(bNum * 1e8);
+  return btcStr + ' BTC (' + satsInt.toLocaleString('en-US') + ' sats)';
+}
+
 function renderWallet(w) {
   const card = document.getElementById('walletCard');
   if (!card || !w || typeof w.configured !== 'boolean') return;
@@ -1825,11 +1834,11 @@ function renderWallet(w) {
   }
   if (balEl) {
     if (!w.configured) {
-      balEl.textContent = 'USDC \u2014';
-    } else if (w.usdc !== null && w.usdc !== undefined) {
-      balEl.textContent = '$' + fmtUsd(w.usdc) + ' USDC' + (w.sats ? ' \u00b7 ' + w.sats + ' sats' : '');
+      balEl.textContent = 'USDC \u2014 \u00b7 BTC \u2014';
     } else {
-      balEl.textContent = 'USDC unavailable';
+      const usdcPart = (w.usdc !== null && w.usdc !== undefined) ? ('$' + fmtUsd(w.usdc) + ' USDC') : 'USDC \u2014';
+      const btcPart = fmtBtcBalance(w.btc, w.sats);
+      balEl.textContent = usdcPart + ' \u00b7 ' + btcPart;
     }
   }
   if (spendEl) {
@@ -2860,8 +2869,9 @@ if (isMain) {
     await mkdir(dirname(DEFAULT_AUTH_DB), { recursive: true });
     const label = process.argv[3] || "passkey";
     const baseOrigin = (process.argv[4] || ORIGIN).replace(/\/+$/, "");
+    const ttlMin = Math.min(Math.max(Number(process.argv[5] || "120") || 120, 5), 1440);
     const store = openPasskeyStore(DEFAULT_AUTH_DB, { rpId: RP_ID, rpName: RP_ID, expectedOrigin: ORIGIN });
-    const { token, expiresAt } = store.createEnrollToken(label, 15 * 60_000);
+    const { token, expiresAt } = store.createEnrollToken(label, ttlMin * 60_000);
     store.close();
     console.log(`${baseOrigin}/enroll/${token}  (label=${label}, expires=${new Date(expiresAt).toISOString()})`);
   } else if (cmd === "list-keys") {
