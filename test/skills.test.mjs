@@ -209,8 +209,6 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
     await daemon.waitForWorker(worker.id);
 
     const listed = (await daemon.listWorkers()).find((w) => w.id === worker.id);
-    const { SwarmDoc: SD } = await import("../src/daemon.mjs");
-    console.error("DBG", JSON.stringify((await daemon.listWorkers()).find((w) => w.id === worker.id)));
     assert.deepEqual(listed.skillIds, [], "nothing is auto-pinned");
     assert.deepEqual(listed.usedSkills, ["incident-playbook"]);
     const transcript = await daemon.readTranscript(worker.conversationId, 20);

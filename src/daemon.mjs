@@ -1263,7 +1263,19 @@ export async function openSwarmDaemon({
       }
       await api.commit(async (tx) => {
         const sDoc = await tx.doc(SwarmDoc);
-        recordUsedSkills(skillOwnerFor(sDoc, api.conversationId), [skill.slug]);
+        let owner = skillOwnerFor(sDoc, api.conversationId);
+        if (!owner && api.conversationId === ROOT_CONVERSATION_ID) {
+          sDoc.orchestrations ||= {};
+          sDoc.orchestrations[DEFAULT_ORCHESTRATION_ID] ||= {
+            id: DEFAULT_ORCHESTRATION_ID,
+            name: "code-emin-de",
+            convId: ROOT_CONVERSATION_ID,
+            createdAt: 0,
+            skillIds: [],
+          };
+          owner = sDoc.orchestrations[DEFAULT_ORCHESTRATION_ID];
+        }
+        recordUsedSkills(owner, [skill.slug]);
       }, context);
       return {
         output: [{ type: "text", text: JSON.stringify({ slug: skill.slug, name: skill.name, description: skill.description, body: skill.body }) }],
