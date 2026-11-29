@@ -43,8 +43,11 @@ test("validation bounds orchestration names, goals, roles and schedules", () => 
   assert.throws(() => validateOrchestrationName(" "), /required/);
   assert.throws(() => validateOrchestrationName("x".repeat(61)), /60/);
   assert.deepEqual(validateWorkerInput({ name: "Build", goal: "Ship it", role: "coder", mode: "once" }), {
-    name: "Build", role: "coder", goal: "Ship it", mode: "once", everyMs: null,
+    name: "Build", role: "coder", goal: "Ship it", mode: "once", everyMs: null, skillIds: [],
   });
+  assert.deepEqual(validateWorkerInput({ name: "B", goal: "g", skillIds: ["a", "a", "../x", "b"] }).skillIds, ["a", "b"]);
+  assert.deepEqual(validateOrchestrationInput({ name: "O", skillIds: ["a", "a"] }).skillIds, ["a"]);
+  assert.equal(publicOrchestration({ id: "a", name: "A", convId: 2, skillIds: ["s"], usedSkills: ["s", "t"] }, null).usedSkills.length, 2);
   const recurring = validateWorkerInput({ name: "Watch", goal: "Check", role: "watcher", mode: "recurring", everyMs: 10000 });
   assert.equal(recurring.everyMs, MIN_WORKER_INTERVAL_MS);
   assert.throws(() => validateWorkerInput({ name: "x", goal: "x", mode: "recurring", everyMs: 9999 }), /everyMs/);
