@@ -146,6 +146,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     cap = captureTurn(rt);
     rt.faux.setResponses([cap.step]);
     await daemon.chat("unpinned turn", { targetWorkerId: worker.id, wait: true });
+    await daemon.waitForWorker(worker.id);
     assert.ok(!cap.seen[0].includes(SKILL_MARKER), "unpinned body is gone");
 
     await daemon.setOrchestrationWorkerSkills(worker.id, ["git-flow"]);
@@ -154,6 +155,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     cap = captureTurn(rt);
     rt.faux.setResponses([cap.step]);
     await daemon.chat("repinned turn", { targetWorkerId: worker.id, wait: true });
+    await daemon.waitForWorker(worker.id);
     assert.ok(cap.seen[0].includes(SKILL_MARKER), "repinned body is injected again");
 
     await daemon.close();
@@ -192,7 +194,8 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
   const daemon = await openSwarmDaemon(rt);
   try {
     await daemon.saveSkill({ name: "Incident Playbook", description: "page during outages", body: SKILL_MARKER });
-    const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "recurring", everyMs: 10_000 });
+    const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "once" });
+    await daemon.waitForWorker(worker.id); // let the initial one-shot run settle before scripting tool calls
 
     // First turn: model calls load_skill, second turn: final answer.
     rt.faux.setResponses([
@@ -200,6 +203,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
       fauxAssistantMessage("loaded. Verified: PASS (fake)"),
     ]);
     await daemon.chat("check the incident", { targetWorkerId: worker.id, wait: true });
+    await daemon.waitForWorker(worker.id);
 
     const listed = (await daemon.listWorkers()).find((w) => w.id === worker.id);
     assert.deepEqual(listed.skillIds, [], "nothing is auto-pinned");
@@ -209,6 +213,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
     const cap = captureTurn(rt);
     rt.faux.setResponses([cap.step]);
     await daemon.chat("index turn", { targetWorkerId: worker.id, wait: true });
+    await daemon.waitForWorker(worker.id);
     assert.ok(cap.seen[0].includes("load_skill(slug)"), "index pointer is present");
     assert.ok(cap.seen[0].includes("incident-playbook: page during outages"));
     assert.ok(!cap.seen[0].includes(SKILL_MARKER), "index carries no body");
