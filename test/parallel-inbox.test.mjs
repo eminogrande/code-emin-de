@@ -46,7 +46,7 @@ test("busy Lead prompts run concurrently and results route to the requester once
   let daemon;
   const rt = runtime(root, (context) => {
     const prompt = promptOf(context);
-    if (prompt === "first") return first.promise;
+    if (prompt.endsWith("first")) return first.promise;
     if (prompt.includes("second")) return second.promise;
     throw new Error(`unexpected prompt: ${prompt}`);
   });
@@ -83,7 +83,7 @@ test("delivery task recovers an unstarted worker and survives daemon restart", a
   const leadGate = deferred();
   const rt = runtime(root, (context) => {
     const prompt = promptOf(context);
-    if (prompt === "block lead") return leadGate.promise;
+    if (prompt.endsWith("block lead")) return leadGate.promise;
     if (prompt.includes("restart me")) return fauxAssistantMessage("RECOVERED-RESULT");
     throw new Error(`unexpected prompt: ${prompt}`);
   });

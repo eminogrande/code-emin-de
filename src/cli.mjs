@@ -76,7 +76,13 @@ export async function startUnixSocketServer({
       }
       if (req.method === "POST" && url.pathname === "/orchestration-worker") {
         const body = await readJsonBody(req);
-        if (body.action === "skills") return send(200, await daemon.setOrchestrationWorkerSkills(body.workerId, body.skillIds));
+        if (body.action === "skills") {
+          try {
+            return send(200, await daemon.setOrchestrationWorkerSkills(body.workerId, body.skillIds));
+          } catch (err) {
+            return send(400, { error: err?.message || String(err) });
+          }
+        }
         const out = body.action === "run"
           ? await daemon.triggerOrchestrationWorker(body.workerId)
           : await daemon.setOrchestrationWorkerEnabled(body.workerId, body.action === "resume");

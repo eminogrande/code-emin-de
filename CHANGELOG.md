@@ -7,8 +7,14 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
-### Fixes (2026-11-27)
+### Features & Fixes (2026-11-27)
 
+- **Zero-bloat Reusable Skills for sessions & recurring jobs (`src/skills.mjs`, `src/daemon.mjs`, `src/orchestrations.mjs`, `src/worker-meta.mjs`, `src/cli.mjs`, `src/web.mjs`, `test/skills.test.mjs`, `test/skills-ui.test.mjs`):**
+  - WHY: globally auto-injecting skill catalogs blew context budgets (+6.7k unused tokens) and crashed `ep3` from `87.67` to `0/100`, while OptMem's 275-char summary cap is meant for durable facts, not full SOP playbooks. Storing full playbooks in `<dataDir>/skills/<slug>.md` and exposing a tiny 1-line pointer index (`""` when empty = 0 extra bytes) plus on-demand `load_skill(slug)` lets sessions load playbooks only when needed, while recurring jobs can pin exact `skillIds` so they never re-learn.
+  - Added dependency-free `src/skills.mjs` store (strict slug/traversal checks, atomic markdown frontmatter writes, `formatSkillIndex`, `formatPinnedSkills`).
+  - Wired `list_skills` + `load_skill` tools across all daemon roles, per-session (`general` + named/repo) and per-worker `skillIds` pinning + live `usedSkills` tracking, deletion pruning, signature-gated instruction refresh (never interrupts busy runs), and Unix-socket routes (`/skills`, `/skill-delete`, `/orchestration-worker` `action: "skills"`).
+  - Added Passkey-gated Web API routes (`/api/skills`, `/api/skill-delete`) and native Solarized UI (`#skillsPanel` create/edit/delete/attach, `#sessionSkills` active bar showing pinned vs on-demand loaded chips with 1-click toggle, worker-form skill picker, worker-card badges, and recurring job skill picker).
+  - Fixed `test/parallel-inbox.test.mjs` prompt matchers for `[GIT_CONTEXT]` prefix.
 - **Tight chat bubbles, no runaway `<br>`/blank lines (`src/markdown.mjs`, `src/web.mjs`):**
   - WHY: `.m.u{white-space:pre-wrap}` turned literal inter-tag/trailing `\n` from `marked` (`<p>x</p>\n`, `<br>\n`, `<hr>\n`, `r.code` trailing `\n`) into visible blank lines on top of browser-default `1em` `<p>` margins that user bubbles never reset.
   - Added exported `compactBreaks()` in `src/markdown.mjs` to strip newlines strictly at block-tag and void-tag (`<br>`, `<hr>`) boundaries while keeping in-paragraph newlines and `<pre>/<code>` whitespace byte-exact (DOMPurify allowlist unchanged).

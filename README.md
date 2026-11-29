@@ -343,6 +343,14 @@ Agents discover and delegate across domains via `list_agents` and `ask_agent`. T
 “Permanent” means durable identity, history, ownership, and schedule—not an infinite generation loop.
 Each recurring run is bounded and returns, keeping cost and concurrency explicit.
 
+### Zero-Bloat Reusable Skills (`src/skills.mjs` + Frontend Picker)
+
+Why separate from OptMem and never globally auto-injected: global skill dumps blew `ep3` context budgets (`87.67` → `0/100`), while OptMem's 275-char summary tree is built for cross-session facts rather than full SOP playbooks.
+- **Zero-bloat storage (`<dataDir>/skills/<slug>.md`):** dependency-free markdown playbooks with frontmatter (`name`, `description`, `updatedAt`). When no skills exist, prompt overhead is **0 bytes**. When skills exist, agents see only a compact 1-line `slug: description` index and call `list_skills` / `load_skill(slug)` on demand.
+- **Deterministic pinning + live visibility:** every session (`code-emin-de` + repo orchestrators) and recurring/one-shot worker tracks both `skillIds` (explicitly pinned) and `usedSkills` (pinned union on-demand `load_skill` calls). Only pinned skill bodies are injected into that conversation's instructions.
+- **Frontend controls:** collapsible **Skills** panel in the left sidebar (create/edit/delete/attach), **Session Skills** chip bar above the composer (clearly distinguishes pinned vs on-demand loaded skills with 1-click select/deselect), worker-form skill checkboxes, and per-card badges + inline picker on recurring jobs.
+Tests: `test/skills.test.mjs`, `test/skills-ui.test.mjs`, `test/orchestrations.test.mjs`, `test/worker-meta.test.mjs`.
+
 ### Chat Composer Attachments (Drag-and-Drop / Copy-and-Paste Images & Files)
 
 There is no `Attach` button: simply **paste (`Ctrl/Cmd+V`)** or **drag-and-drop** anywhere on the page or composer:

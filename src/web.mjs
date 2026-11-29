@@ -876,8 +876,13 @@ function skillChip(slug, cls, pressed, title, attr, value) {
 function renderSessionSkills() {
   const box = document.getElementById('sessionSkills');
   if (!box) return;
+  const activeOrch = orchestrationList.find((x) => x.id === currentOrchestration);
   const pinned = sessionSkillIds();
   const loaded = [];
+  for (const s of (Array.isArray(activeOrch?.usedSkills) ? activeOrch.usedSkills : [])) {
+    const slug = String(s);
+    if (!pinned.includes(slug) && !loaded.includes(slug)) loaded.push(slug);
+  }
   for (const w of allWorkers) {
     if ((w.orchestrationId || 'general') !== currentOrchestration) continue;
     for (const s of (Array.isArray(w.usedSkills) ? w.usedSkills : [])) {
@@ -1252,6 +1257,7 @@ function setTarget(id, convId, orchestrationId) {
   }
   renderAgents(allWorkers);
   renderStatus(null, allWorkers);
+  renderSkillsPanel();
   renderSessionSkills();
   syncEditOrchForm();
   syncHistory().catch(() => {});

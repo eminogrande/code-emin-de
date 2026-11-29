@@ -304,6 +304,8 @@ export async function openSwarmDaemon({
   let harnessRef = null;
   const yieldRetries = new Map(); // convId -> count
   const syncedMemoryVersion = new Map(); // convId -> optmem version last injected
+  const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${pinned}`
+  let skillsVersion = 0;
   let cachedWakeVersion = -1;
   let cachedWakeBlock = "";
 
@@ -327,26 +329,8 @@ export async function openSwarmDaemon({
     return mem ? `${base}${mem}` : base;
   }
 
-  async function syncOrchestratorMemory(convId, orchestration = null) {
-    const ver = await optmem.refreshVersion();
-    if (syncedMemoryVersion.get(convId) === ver) return;
-    const live = await harnessRef.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT).catch(() => null);
-    if (live?.run) return;
-    const base = orchestration
-      ? buildOrchestrationInstructions({
-          id: orchestration.id,
-          name: orchestration.name,
-          preset: orchestration.preset || "custom",
-          cwd: orchestration.cwd || workspaceDir,
-          repoUrl: orchestration.repoUrl || "",
-          instructions: orchestration.instructions || "",
-        })
-      : ROLE_INSTRUCTIONS.lead;
-    const full = await composeInstructionsWithMemory(base);
-    await harnessRef.commit(async (tx) => {
-      await configure(tx, convId, { instructions: full });
-    }, BACKGROUND_CONTEXT);
-    syncedMemoryVersion.set(convId, ver);
+  async function syncOrchestratorMemory(convId, _orchestration = null) {
+    await refreshSkillContext(convId);
   }
 
   /** Owner record (orchestration or worker) whose conversation is `convId`. */
@@ -357,15 +341,20 @@ export async function openSwarmDaemon({
 
   /**
    * Re-derive a conversation's instructions with memory wake + pinned skills + tiny skill index.
-   * Called on chat and whenever skills/skillIds change so updates apply on the very next turn.
+   * Skips active runs and unchanged signatures so busy turns are never interrupted.
    */
-  async function refreshSkillContext(convId) {
+  async function refreshSkillContext(convId, { force = false } = {}) {
     if (!harnessRef || !convId) return;
+    const live = await harnessRef.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT).catch(() => null);
+    if (live?.run) return;
     const swarm = (await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT)) || {};
     const meta = (await harnessRef.snapshot(RoleMetaDoc, convId, BACKGROUND_CONTEXT)) || {};
     const orch = Object.values(swarm.orchestrations || {}).find((o) => o?.convId === convId) || null;
     const owner = orch || skillOwnerFor({ workers: swarm.workers }, convId);
     const pinned = normalizeSkillIds(owner?.skillIds || []);
+    const memVer = await optmem.refreshVersion();
+    const sig = `${memVer}|${skillsVersion}|${pinned.join(",")}`;
+    if (!force && syncedSkillSignature.get(convId) === sig) return;
     const base = orch && convId !== ROOT_CONVERSATION_ID
       ? buildOrchestrationInstructions({
           id: orch.id,
@@ -381,6 +370,8 @@ export async function openSwarmDaemon({
     await harnessRef.commit(async (tx) => {
       await configure(tx, convId, { instructions: full });
     }, BACKGROUND_CONTEXT);
+    syncedMemoryVersion.set(convId, memVer);
+    syncedSkillSignature.set(convId, sig);
   }
 
   /** Merge pinned ids into `usedSkills` of the owning record (UI always sees what is active). */
@@ -708,7 +699,7 @@ export async function openSwarmDaemon({
         ...(args.model ? { model: chosenModel } : {}),
       };
     }, BACKGROUND_CONTEXT);
-    await refreshSkillContext(convId);
+    await refreshSkillContext(convId, { force: true });
     return {
       id,
       name: args.name,
@@ -746,7 +737,7 @@ export async function openSwarmDaemon({
         };
         recordUsedSkills(doc.orchestrations[DEFAULT_ORCHESTRATION_ID], skillIds);
       }, BACKGROUND_CONTEXT);
-      await refreshSkillContext(ROOT_CONVERSATION_ID);
+      await refreshSkillContext(ROOT_CONVERSATION_ID, { force: true });
       return { ok: true, id: DEFAULT_ORCHESTRATION_ID, conversationId: ROOT_CONVERSATION_ID, skillIds };
     }
     const existing = swarm?.orchestrations?.[id];
@@ -805,7 +796,7 @@ export async function openSwarmDaemon({
       else delete nextOrch.model;
       doc.orchestrations[id] = nextOrch;
     }, BACKGROUND_CONTEXT);
-    await refreshSkillContext(existing.convId);
+    await refreshSkillContext(existing.convId, { force: true });
     return {
       ok: true,
       id,
@@ -865,7 +856,7 @@ export async function openSwarmDaemon({
         supervisor: { status: "supervising", autoResumes: 0, nextAt: 0 },
       };
     }, BACKGROUND_CONTEXT);
-    await refreshSkillContext(convId);
+    await refreshSkillContext(convId, { force: true });
     const conv = await harnessRef.conversation(convId, BACKGROUND_CONTEXT);
     if (args.mode === "once") {
       await conv.submit({ type: "input", content: `[ONE-SHOT | ORCHESTRATION=${orchestrationId} | WORKER=${workerId}]\n${args.goal}` }, BACKGROUND_CONTEXT);
@@ -1937,9 +1928,6 @@ export async function openSwarmDaemon({
         targetConv = await harness.conversation(w.convId, BACKGROUND_CONTEXT);
       }
 
-      // Re-derive pinned skills + tiny skill index so new/toggled skills apply on the very next turn.
-      await refreshSkillContext(targetConv.id).catch(() => {});
-
       const gitDir = targetOrch?.cwd || (targetWorkerId === "lead" ? SELF_REPO_DIR : "");
       const gitName = targetOrch?.name || "code-emin-de";
       const gitCtx = gitDir ? await readGitContext(gitDir) : null;
@@ -2002,6 +1990,9 @@ export async function openSwarmDaemon({
         }
       }
 
+      // Re-derive pinned skills + tiny skill index only when submitting directly to an idle target.
+      await refreshSkillContext(targetConv.id).catch(() => {});
+
       const promptText =
         gitPrefix +
         ((targetWorkerId === "lead" || isOrchestrationTarget) && routeInfo.route === "fanout_parallel"
@@ -2042,11 +2033,14 @@ export async function openSwarmDaemon({
     },
 
     async saveSkill(input) {
-      return skills.save(input);
+      const saved = await skills.save(input);
+      skillsVersion += 1;
+      return saved;
     },
 
     async deleteSkill(slug) {
       const out = await skills.remove(slug);
+      skillsVersion += 1;
       // Prune the deleted slug from every orchestration and worker, then refresh affected conversations.
       const affected = [];
       await harness.commit(async (tx) => {
@@ -2059,7 +2053,7 @@ export async function openSwarmDaemon({
           }
         }
       }, BACKGROUND_CONTEXT);
-      for (const convId of new Set(affected)) await refreshSkillContext(convId).catch(() => {});
+      for (const convId of new Set(affected)) await refreshSkillContext(convId, { force: true }).catch(() => {});
       return out;
     },
 
@@ -2075,7 +2069,7 @@ export async function openSwarmDaemon({
         w.skillIds = next;
         recordUsedSkills(w, next);
       }, BACKGROUND_CONTEXT);
-      await refreshSkillContext(worker.convId);
+      await refreshSkillContext(worker.convId, { force: true });
       return { ok: true, workerId, skillIds: next };
     },
 

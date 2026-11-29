@@ -322,6 +322,26 @@ test("recurring worker job picks skills via orchestration-worker action skills",
   } finally { w.close(); }
 });
 
+test("session bar shows the session's own on-demand usedSkills and syncs sidebar checkboxes on switch", async () => {
+  const { w } = boot({
+    skills: SKILLS,
+    workers: [],
+    orchestrations: [
+      { id: "general", name: "General", conversationId: 1, skillIds: ["deploy"], usedSkills: ["deploy", "audit"] },
+      { id: "ops", name: "Ops", conversationId: 9, skillIds: [], usedSkills: [] },
+    ],
+  });
+  try {
+    await flush();
+    const loaded = w.document.querySelector('#sessionSkills [data-skill-toggle="audit"]');
+    assert.ok(loaded && loaded.classList.contains("loaded"), "orchestration's own load_skill shows as loaded");
+    assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, true);
+    w.eval("setTarget('orchestration:ops', 9, 'ops')");
+    assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, false, "switching session syncs sidebar checkboxes immediately");
+    assert.equal(w.document.querySelector('#sessionSkills [data-skill-toggle="audit"]').classList.contains("loaded"), false);
+  } finally { w.close(); }
+});
+
 test("typed skill draft and panel open state survive a poll", async () => {
   const { w } = boot({ skills: SKILLS });
   try {
