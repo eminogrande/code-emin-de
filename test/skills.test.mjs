@@ -133,7 +133,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
 
     const orch = await daemon.createOrchestration({ name: "Infra", skillIds: ["git-flow"] });
     assert.deepEqual(orch.skillIds, ["git-flow"]);
-    rt.faux.setResponses([fauxAssistantMessage("worker init. Verified: PASS (fake)")]);
+    rt.faux.setResponses(Array.from({ length: 3 }, () => fauxAssistantMessage("worker init. Verified: PASS (fake)")));
     const worker = await daemon.createOrchestrationWorker(orch.id, {
       name: "Lander", role: "coder", goal: "land the branch", mode: "recurring", everyMs: 10_000, skillIds: ["git-flow"],
     });
@@ -196,7 +196,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
   const daemon = await openSwarmDaemon(rt);
   try {
     await daemon.saveSkill({ name: "Incident Playbook", description: "page during outages", body: SKILL_MARKER });
-    rt.faux.setResponses([fauxAssistantMessage("worker init. Verified: PASS (fake)")]);
+    rt.faux.setResponses(Array.from({ length: 3 }, () => fauxAssistantMessage("worker init. Verified: PASS (fake)")));
     const worker = await daemon.createOrchestrationWorker("general", { name: "Ops", role: "watcher", goal: "watch", mode: "once" });
     await daemon.waitForWorker(worker.id); // let the initial one-shot run settle before scripting tool calls
 
