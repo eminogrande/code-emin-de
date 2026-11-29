@@ -9,6 +9,11 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ### Features & Fixes (2026-11-29)
 
+- **Multi-domain WebAuthn Passkeys (`agent.emin.de` + `code.emin.de`) & VPS cockpit wiring (`src/webauthn.mjs`, `src/web.mjs`, `test/webauthn.test.mjs`, `README.md`):**
+  - WHY: Renaming the personal agent cockpit from `code.emin.de` to `agent.emin.de` cannot break existing domain-locked `code.emin.de` Passkeys during transition.
+  - Added idempotent `rp_id` column migration on `credentials` and `challenges` in `src/webauthn.mjs`, per-request `{ rpId, expectedOrigin }` isolation, and strict `WEBAUTHN_ORIGINS` allowlist resolution in `src/web.mjs` (rendering dynamic `<title>` and topbar brand per allowlisted host, plus optional origin argument on `node src/web.mjs enroll <label> [origin]`).
+  - Verified multi-origin registration, credential filtering, and cross-RP replay rejection in `test/webauthn.test.mjs`.
+  - Wired `eminogrande/emin-de` writable SSH deploy key, `FAL_KEY`, hosted `NURI_LORA_V3_URL`, and seeded reusable playbooks (`voice-blog-publishing`, `emin-de-illustration`, `nuri-illustration-lora`, `write-like-emin`) on VPS `178.105.82.203`, plus `agent.emin.de` DNS + Caddy TLS alongside `code.emin.de`.
 - **Upgraded global prompt floor to Round 11 `V12` ultra-slim skeleton (`config/APPEND_SYSTEM.md`, `src/prompts.mjs`, `test/swarm.test.mjs`):**
   - WHY: `V11` (`1,156` chars / `~289` tokens) was 2× too heavy for small models and its concrete example (`Login fixed`, `Drop`, `Yes`) caused live `LFM3-1.7B` on `code.emin.de` to parrot example words into real answers while inflating `Hydrogen XHigh` / `Neon High` thinking tokens.
   - `V12` (`612` chars / `~153` tokens — **-47% smaller**) replaces the concrete example with a zero-leak abstract skeleton (`**Verdict.**` + `| # | Item | Status or My pick |` + `**Next:**`), fixing `1.7B` parroting (`-54%` faster on VPS `LFM3-1.7B`: `17.6s` vs `38.2s`), cutting `DeepSeek V4.1` `H2` tokens `-21%`, cutting `Hydrogen XHigh` thinking `-41%`, and cutting `Neon High` thinking `-34%` at 100% coding pass.

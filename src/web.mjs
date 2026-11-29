@@ -17,8 +17,27 @@ const DEFAULT_AUTH_DB = process.env.SWARM_AUTH_DB || join(DEFAULT_DATA_DIR, "web
 const DEFAULT_BRIDGE_SECRET_FILE = process.env.SWARM_BRIDGE_SECRET_FILE || join(DEFAULT_DATA_DIR, "ssh-bridge.secret");
 const RP_ID = process.env.WEBAUTHN_RP_ID || "code.emin.de";
 const ORIGIN = process.env.WEBAUTHN_ORIGIN || `https://${RP_ID}`;
+const ORIGINS_ENV = (process.env.WEBAUTHN_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const PORT = Number(process.env.SWARM_WEB_PORT || "3001");
 const COOKIE_NAME = ORIGIN.startsWith("https://") ? "__Host-s" : "swarm_s";
+
+function buildAllowedOrigins(defaultRpId, defaultOrigin, extraOrigins = []) {
+  const byHost = new Map();
+  const add = (orig, explicitRpId) => {
+    try {
+      const u = new URL(orig);
+      const rp = explicitRpId || u.hostname;
+      byHost.set(u.host.toLowerCase(), { rpId: rp, origin: u.origin });
+      byHost.set(u.hostname.toLowerCase(), { rpId: rp, origin: u.origin });
+    } catch {}
+  };
+  add(defaultOrigin, defaultRpId);
+  for (const orig of extraOrigins) add(orig);
+  return { byHost, fallback: { rpId: defaultRpId, origin: defaultOrigin } };
+}
 
 function parseCookies(header = "") {
   const out = {};
@@ -60,7 +79,7 @@ const SECURITY_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
 };
 
-function renderSolarizedGate({ enrollToken = "", enrollLabel = "" } = {}) {
+function renderSolarizedGate({ enrollToken = "", enrollLabel = "", brand = RP_ID } = {}) {
   const mode = enrollToken ? "enroll" : "login";
   return `<!doctype html>
 <html lang="en">
@@ -68,7 +87,7 @@ function renderSolarizedGate({ enrollToken = "", enrollLabel = "" } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#fdf6e3">
-<title>code.emin.de</title>
+<title>${brand}</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🤔%3C/text%3E%3C/svg%3E">
 <style>
 :root{--paper:#fdf6e3;--paper-2:#eee8d5;--rule:#ddd6c1;--heading:#002b36;--ink:#073642;--muted:#4f646b;--accent:#b58900}
@@ -222,13 +241,14 @@ cardBtn.onclick = async () => {
 }
 
 function renderMinimalChat() {
+  const brand = (arguments[0] && arguments[0].brand) || RP_ID;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#fdf6e3">
-<title>code.emin.de</title>
+<title>${brand}</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🤔%3C/text%3E%3C/svg%3E">
 <style>
 :root{--paper:#fdf6e3;--paper-2:#eee8d5;--rule:#ddd6c1;--heading:#002b36;--ink:#073642;--muted:#4f646b;--accent:#b58900}
@@ -419,7 +439,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 <body>
 <div id="topbar">
   <button type="button" id="tLeft" aria-controls="leftCol" aria-expanded="false">Chats</button>
-  <span class="brand">code.emin.de</span>
+  <span class="brand">${brand}</span>
   <button type="button" id="tRight" aria-controls="rightCol" aria-expanded="false">Agents</button>
 </div>
 <div id="backdrop" hidden></div>
@@ -1931,11 +1951,17 @@ export async function startWebServer({
   bridgeSecretFile = join(dirname(authDbPath), "ssh-bridge.secret"),
   rpId = RP_ID,
   origin = ORIGIN,
+  origins = ORIGINS_ENV,
 } = {}) {
   const dataDirResolved = dirname(authDbPath);
   await mkdir(dirname(authDbPath), { recursive: true });
   await mkdir(dirname(bridgeSecretFile), { recursive: true });
   const auth = openPasskeyStore(authDbPath, { rpId, rpName: rpId, expectedOrigin: origin });
+  const allowedOrigins = buildAllowedOrigins(rpId, origin, origins);
+  const resolveReqOrigin = (req) => {
+    const rawHost = String(req.headers.host || "").trim().toLowerCase();
+    return allowedOrigins.byHost.get(rawHost) || allowedOrigins.byHost.get(rawHost.split(":")[0]) || allowedOrigins.fallback;
+  };
 
   // Local 0600 shared secret so ONLY local `swarm` user SSH helper can post `/internal/ssh-sign/request`
   let bridgeSecret = "";
@@ -1976,7 +2002,8 @@ export async function startWebServer({
     };
 
     try {
-      const url = new URL(req.url || "/", origin);
+      const reqAuth = resolveReqOrigin(req);
+      const url = new URL(req.url || "/", reqAuth.origin);
       const ip = req.headers["x-real-ip"] || req.socket.remoteAddress || "unknown";
 
       // Internal loopback-only endpoint called by vps-ssh-sk-helper.mjs when `ssh` runs on VPS
@@ -2024,13 +2051,13 @@ export async function startWebServer({
           console.error(`[WEBAUTHN_FAIL] ip=${ip} reason=invalid_enroll_token`);
           return sendJson(404, { error: "not_found" });
         }
-        return sendHtml(200, renderSolarizedGate({ enrollToken: rawTok, enrollLabel: valid.label }));
+        return sendHtml(200, renderSolarizedGate({ enrollToken: rawTok, enrollLabel: valid.label, brand: reqAuth.rpId }));
       }
 
       if (req.method === "POST" && url.pathname === "/auth/register/options") {
         const body = await readJsonLimited(req, 4096);
         try {
-          return sendJson(200, auth.beginRegistration(body.token));
+          return sendJson(200, auth.beginRegistration(body.token, { rpId: reqAuth.rpId, rpName: reqAuth.rpId }));
         } catch (err) {
           console.error(`[WEBAUTHN_FAIL] ip=${ip} reason=${err.message}`);
           return sendJson(403, { error: "Forbidden" });
@@ -2040,7 +2067,7 @@ export async function startWebServer({
       if (req.method === "POST" && url.pathname === "/auth/register/verify") {
         const body = await readJsonLimited(req, 16_384);
         try {
-          const out = auth.finishRegistration(body);
+          const out = auth.finishRegistration(body, { rpId: reqAuth.rpId, expectedOrigin: reqAuth.origin });
           return sendJson(200, { ok: true, label: out.label }, { "Set-Cookie": sessionCookieHeader(out.sessionToken) });
         } catch (err) {
           console.error(`[WEBAUTHN_FAIL] ip=${ip} reason=${err.message}`);
@@ -2050,7 +2077,7 @@ export async function startWebServer({
 
       if (req.method === "POST" && url.pathname === "/auth/login/options") {
         try {
-          return sendJson(200, auth.beginAuthentication());
+          return sendJson(200, auth.beginAuthentication({ rpId: reqAuth.rpId }));
         } catch (err) {
           return sendJson(403, { error: err.message });
         }
@@ -2059,7 +2086,7 @@ export async function startWebServer({
       if (req.method === "POST" && url.pathname === "/auth/login/verify") {
         const body = await readJsonLimited(req, 16_384);
         try {
-          const out = auth.finishAuthentication(body);
+          const out = auth.finishAuthentication(body, { rpId: reqAuth.rpId, expectedOrigin: reqAuth.origin });
           return sendJson(200, { ok: true }, { "Set-Cookie": sessionCookieHeader(out.sessionToken) });
         } catch (err) {
           console.error(`[WEBAUTHN_FAIL] ip=${ip} reason=${err.message}`);
@@ -2069,13 +2096,13 @@ export async function startWebServer({
 
       if (!authed) {
         if (req.method === "GET" && url.pathname === "/") {
-          return sendHtml(200, renderSolarizedGate());
+          return sendHtml(200, renderSolarizedGate({ brand: reqAuth.rpId }));
         }
         return sendJson(401, { error: "Passkey required" });
       }
 
       if (req.method === "GET" && url.pathname === "/") {
-        return sendHtml(200, renderMinimalChat());
+        return sendHtml(200, renderMinimalChat({ brand: reqAuth.rpId }));
       }
 
       // Static chat assets (same-origin, cacheable; CSP script-src 'self')
@@ -2352,10 +2379,11 @@ if (isMain) {
   if (cmd === "enroll") {
     await mkdir(dirname(DEFAULT_AUTH_DB), { recursive: true });
     const label = process.argv[3] || "passkey";
+    const baseOrigin = (process.argv[4] || ORIGIN).replace(/\/+$/, "");
     const store = openPasskeyStore(DEFAULT_AUTH_DB, { rpId: RP_ID, rpName: RP_ID, expectedOrigin: ORIGIN });
     const { token, expiresAt } = store.createEnrollToken(label, 15 * 60_000);
     store.close();
-    console.log(`${ORIGIN}/enroll/${token}  (label=${label}, expires=${new Date(expiresAt).toISOString()})`);
+    console.log(`${baseOrigin}/enroll/${token}  (label=${label}, expires=${new Date(expiresAt).toISOString()})`);
   } else if (cmd === "list-keys") {
     const store = openPasskeyStore(DEFAULT_AUTH_DB, { rpId: RP_ID, rpName: RP_ID, expectedOrigin: ORIGIN });
     console.log(JSON.stringify(store.listCredentials(), null, 2));

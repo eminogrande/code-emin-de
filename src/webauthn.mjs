@@ -173,7 +173,14 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     );
   `);
 
-  const expectedRpHash = sha256(Buffer.from(rpId, "utf8"));
+  try {
+    db.exec("ALTER TABLE credentials ADD COLUMN rp_id TEXT");
+  } catch {}
+  try {
+    db.exec("ALTER TABLE challenges ADD COLUMN rp_id TEXT");
+  } catch {}
+
+  const rpHashFor = (id) => sha256(Buffer.from(String(id || rpId), "utf8"));
 
   function gc() {
     const now = Date.now();
@@ -202,19 +209,24 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     return { hash, label: row.label };
   }
 
-  function beginRegistration(rawEnrollToken) {
+  function beginRegistration(rawEnrollToken, opts = {}) {
+    const reqRpId = String(opts.rpId || rpId);
+    const reqRpName = String(opts.rpName || reqRpId || rpName);
     const enroll = checkEnrollToken(rawEnrollToken);
     if (!enroll) throw new Error("Invalid or expired enrollment token");
     const challenge = b64uEncode(randomBytes(32));
-    db.prepare("INSERT INTO challenges (challenge, purpose, enroll_hash, label, expires_at) VALUES (?, 'register', ?, ?, ?)").run(
+    db.prepare("INSERT INTO challenges (challenge, purpose, enroll_hash, label, expires_at, rp_id) VALUES (?, 'register', ?, ?, ?, ?)").run(
       challenge,
       enroll.hash,
       enroll.label,
       Date.now() + 180_000,
+      reqRpId,
     );
-    const existing = db.prepare("SELECT credential_id, transports FROM credentials").all();
+    const existing = db
+      .prepare("SELECT credential_id, transports FROM credentials WHERE COALESCE(rp_id, ?) = ?")
+      .all(rpId, reqRpId);
     return {
-      rp: { id: rpId, name: rpName },
+      rp: { id: reqRpId, name: reqRpName },
       user: { id: b64uEncode(Buffer.from("emin", "utf8")), name: "emin", displayName: "Emin" },
       challenge,
       pubKeyCredParams: [
@@ -235,17 +247,19 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     };
   }
 
-  function finishRegistration(payload) {
+  function finishRegistration(payload, opts = {}) {
     gc();
+    const reqRpId = String(opts.rpId || rpId);
+    const reqOrigin = String(opts.expectedOrigin || expectedOrigin);
     const clientDataRaw = b64uDecode(payload?.response?.clientDataJSON);
     const clientData = JSON.parse(clientDataRaw.toString("utf8"));
     if (clientData.type !== "webauthn.create") throw new Error("Unexpected clientData.type");
-    if (clientData.origin !== expectedOrigin) throw new Error(`Unexpected origin: ${clientData.origin}`);
+    if (clientData.origin !== reqOrigin) throw new Error(`Unexpected origin: ${clientData.origin}`);
 
     const chRow = db
-      .prepare("SELECT challenge, purpose, enroll_hash, label, expires_at FROM challenges WHERE challenge = ?")
+      .prepare("SELECT challenge, purpose, enroll_hash, label, expires_at, rp_id FROM challenges WHERE challenge = ?")
       .get(clientData.challenge);
-    if (!chRow || chRow.purpose !== "register" || chRow.expires_at < Date.now()) {
+    if (!chRow || chRow.purpose !== "register" || chRow.expires_at < Date.now() || (chRow.rp_id && chRow.rp_id !== reqRpId)) {
       throw new Error("Invalid or expired registration challenge");
     }
     db.prepare("DELETE FROM challenges WHERE challenge = ?").run(clientData.challenge);
@@ -262,7 +276,7 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     if (!Buffer.isBuffer(authData)) throw new Error("Missing authData in attestationObject");
 
     const parsed = parseAuthenticatorData(authData, { requireCredData: true });
-    if (!timingSafeEqual(parsed.rpIdHash, expectedRpHash)) throw new Error("RP ID hash mismatch");
+    if (!timingSafeEqual(parsed.rpIdHash, rpHashFor(reqRpId))) throw new Error("RP ID hash mismatch");
     if (!parsed.userPresent) throw new Error("User presence required");
 
     const credIdB64 = b64uEncode(parsed.credentialId);
@@ -276,29 +290,33 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     try {
       db.prepare("UPDATE enroll_tokens SET used_at = ? WHERE token_hash = ?").run(now, chRow.enroll_hash);
       db.prepare(
-        `INSERT INTO credentials (credential_id, label, alg, public_key, sign_count, transports, created_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(credIdB64, chRow.label || "passkey", alg, spki, parsed.signCount, JSON.stringify(transports), now, now);
+        `INSERT INTO credentials (credential_id, label, alg, public_key, sign_count, transports, created_at, last_used_at, rp_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(credIdB64, chRow.label || "passkey", alg, spki, parsed.signCount, JSON.stringify(transports), now, now, reqRpId);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
       throw e;
     }
 
-    return { credentialId: credIdB64, label: chRow.label || "passkey", sessionToken: createSession(credIdB64) };
+    return { credentialId: credIdB64, label: chRow.label || "passkey", rpId: reqRpId, sessionToken: createSession(credIdB64) };
   }
 
-  function beginAuthentication() {
+  function beginAuthentication(opts = {}) {
     gc();
-    const creds = db.prepare("SELECT credential_id, transports FROM credentials").all();
+    const reqRpId = String(opts.rpId || rpId);
+    const creds = db
+      .prepare("SELECT credential_id, transports FROM credentials WHERE COALESCE(rp_id, ?) = ?")
+      .all(rpId, reqRpId);
     if (creds.length === 0) throw new Error("No passkeys enrolled");
     const challenge = b64uEncode(randomBytes(32));
-    db.prepare("INSERT INTO challenges (challenge, purpose, expires_at) VALUES (?, 'login', ?)").run(
+    db.prepare("INSERT INTO challenges (challenge, purpose, expires_at, rp_id) VALUES (?, 'login', ?, ?)").run(
       challenge,
       Date.now() + 180_000,
+      reqRpId,
     );
     return {
-      rpId,
+      rpId: reqRpId,
       challenge,
       timeout: 120_000,
       userVerification: "preferred",
@@ -310,23 +328,26 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     };
   }
 
-  function finishAuthentication(payload) {
+  function finishAuthentication(payload, opts = {}) {
     gc();
+    const reqRpId = String(opts.rpId || rpId);
+    const reqOrigin = String(opts.expectedOrigin || expectedOrigin);
     const credId = String(payload?.id || "");
     const cred = db
-      .prepare("SELECT credential_id, alg, public_key, sign_count FROM credentials WHERE credential_id = ?")
+      .prepare("SELECT credential_id, alg, public_key, sign_count, rp_id FROM credentials WHERE credential_id = ?")
       .get(credId);
     if (!cred) throw new Error("Unknown passkey");
+    if ((cred.rp_id || rpId) !== reqRpId) throw new Error("RP ID mismatch");
 
     const clientDataRaw = b64uDecode(payload?.response?.clientDataJSON);
     const clientData = JSON.parse(clientDataRaw.toString("utf8"));
     if (clientData.type !== "webauthn.get") throw new Error("Unexpected clientData.type");
-    if (clientData.origin !== expectedOrigin) throw new Error(`Unexpected origin: ${clientData.origin}`);
+    if (clientData.origin !== reqOrigin) throw new Error(`Unexpected origin: ${clientData.origin}`);
 
     const chRow = db
-      .prepare("SELECT challenge, purpose, expires_at FROM challenges WHERE challenge = ?")
+      .prepare("SELECT challenge, purpose, expires_at, rp_id FROM challenges WHERE challenge = ?")
       .get(clientData.challenge);
-    if (!chRow || chRow.purpose !== "login" || chRow.expires_at < Date.now()) {
+    if (!chRow || chRow.purpose !== "login" || chRow.expires_at < Date.now() || (chRow.rp_id && chRow.rp_id !== reqRpId)) {
       throw new Error("Invalid or expired login challenge");
     }
     db.prepare("DELETE FROM challenges WHERE challenge = ?").run(clientData.challenge);
@@ -335,7 +356,7 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
     const signature = b64uDecode(payload?.response?.signature);
     const parsed = parseAuthenticatorData(authData, { requireCredData: false });
 
-    if (!timingSafeEqual(parsed.rpIdHash, expectedRpHash)) throw new Error("RP ID hash mismatch");
+    if (!timingSafeEqual(parsed.rpIdHash, rpHashFor(reqRpId))) throw new Error("RP ID hash mismatch");
     if (!parsed.userPresent) throw new Error("User presence required");
 
     const signedData = Buffer.concat([authData, sha256(clientDataRaw)]);
@@ -387,7 +408,7 @@ export function openPasskeyStore(dbPath, { rpId = "code.emin.de", rpName = "code
   }
 
   function listCredentials() {
-    return db.prepare("SELECT credential_id, label, alg, sign_count, created_at, last_used_at FROM credentials").all();
+    return db.prepare("SELECT credential_id, label, COALESCE(rp_id, ?) AS rp_id, alg, sign_count, created_at, last_used_at FROM credentials").all(rpId);
   }
 
   return {

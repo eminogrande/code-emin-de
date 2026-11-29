@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -339,6 +339,105 @@ test("HTTP WebServer E2E: Passkey cookie -> /api/history + /api/chat over Unix s
       web.auth.close();
     }
     mockDaemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("WebAuthn multi-origin isolation: code.emin.de and agent.emin.de credentials isolate cleanly", () => {
+  const dir = mkdtempSync(join(tmpdir(), "webauthn-multi-"));
+  const dbPath = join(dir, "auth.sqlite");
+  const store = openPasskeyStore(dbPath, {
+    rpId: "code.emin.de",
+    rpName: "code.emin.de",
+    expectedOrigin: "https://code.emin.de",
+  });
+
+  const makeAtt = (rpId, credId, publicKey) => {
+    const jwk = publicKey.export({ format: "jwk" });
+    const coseKey = cborMap([
+      [cborInt(1), cborInt(2)],
+      [cborInt(3), cborInt(-7)],
+      [cborInt(-1), cborInt(1)],
+      [cborInt(-2), cborBytes(b64uDecode(jwk.x))],
+      [cborInt(-3), cborBytes(b64uDecode(jwk.y))],
+    ]);
+    const sc = Buffer.alloc(4);
+    sc.writeUInt32BE(1, 0);
+    const cl = Buffer.alloc(2);
+    cl.writeUInt16BE(credId.length, 0);
+    const authData = Buffer.concat([sha256(Buffer.from(rpId, "utf8")), Buffer.from([0x45]), sc, Buffer.alloc(16, 0), cl, credId, coseKey]);
+    return cborMap([
+      [cborText("fmt"), cborText("none")],
+      [cborText("authData"), cborBytes(authData)],
+    ]);
+  };
+  const makeAssertAuth = (rpId, count) => {
+    const sc = Buffer.alloc(4);
+    sc.writeUInt32BE(count, 0);
+    return Buffer.concat([sha256(Buffer.from(rpId, "utf8")), Buffer.from([0x05]), sc]);
+  };
+
+  try {
+    const enroll1 = store.createEnrollToken("code-key", 60_000);
+    const reg1 = store.beginRegistration(enroll1.token, { rpId: "code.emin.de", rpName: "code.emin.de" });
+    assert.equal(reg1.rp.id, "code.emin.de");
+    const kp1 = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const cred1 = randomBytes(16);
+    store.finishRegistration(
+      {
+        response: {
+          clientDataJSON: b64uEncode(JSON.stringify({ type: "webauthn.create", challenge: reg1.challenge, origin: "https://code.emin.de" })),
+          attestationObject: b64uEncode(makeAtt("code.emin.de", cred1, kp1.publicKey)),
+        },
+      },
+      { rpId: "code.emin.de", expectedOrigin: "https://code.emin.de" },
+    );
+
+    // Before enrolling on agent.emin.de, agent.emin.de has no credentials of its own
+    assert.throws(() => store.beginAuthentication({ rpId: "agent.emin.de" }), /No passkeys enrolled/);
+
+    // Enroll a credential on agent.emin.de
+    const enroll2 = store.createEnrollToken("agent-key", 60_000);
+    const reg2 = store.beginRegistration(enroll2.token, { rpId: "agent.emin.de", rpName: "agent.emin.de" });
+    assert.equal(reg2.rp.id, "agent.emin.de");
+    assert.equal(reg2.excludeCredentials.length, 0);
+    const kp2 = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const cred2 = randomBytes(16);
+    store.finishRegistration(
+      {
+        response: {
+          clientDataJSON: b64uEncode(JSON.stringify({ type: "webauthn.create", challenge: reg2.challenge, origin: "https://agent.emin.de" })),
+          attestationObject: b64uEncode(makeAtt("agent.emin.de", cred2, kp2.publicKey)),
+        },
+      },
+      { rpId: "agent.emin.de", expectedOrigin: "https://agent.emin.de" },
+    );
+
+    const loginAgent = store.beginAuthentication({ rpId: "agent.emin.de" });
+    assert.equal(loginAgent.rpId, "agent.emin.de");
+    assert.deepEqual(loginAgent.allowCredentials.map((c) => c.id), [b64uEncode(cred2)]);
+
+    // Cross-RP credential replay MUST fail
+    const badClient = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: loginAgent.challenge, origin: "https://agent.emin.de" }));
+    const badAuth = makeAssertAuth("agent.emin.de", 2);
+    const badSig = sign("sha256", Buffer.concat([badAuth, sha256(badClient)]), kp1.privateKey);
+    assert.throws(
+      () =>
+        store.finishAuthentication(
+          {
+            id: b64uEncode(cred1),
+            response: {
+              clientDataJSON: b64uEncode(badClient),
+              authenticatorData: b64uEncode(badAuth),
+              signature: b64uEncode(badSig),
+            },
+          },
+          { rpId: "agent.emin.de", expectedOrigin: "https://agent.emin.de" },
+        ),
+      /RP ID mismatch/,
+    );
+  } finally {
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
