@@ -127,7 +127,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     assert.deepEqual(generalListed.skillIds, ["git-flow"]);
     assert.deepEqual(generalListed.usedSkills, ["git-flow"]);
     let cap = captureTurn(rt);
-    rt.faux.setResponses([cap.step]);
+    rt.faux.setResponses([cap.step, cap.step, cap.step]);
     await daemon.chat("first turn", { wait: true });
     assert.ok(cap.seen[0].includes(SKILL_MARKER), "pinned body is in conv 1 instructions");
 
@@ -146,7 +146,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     assert.deepEqual(listedWorker.skillIds, []);
     assert.deepEqual(listedWorker.usedSkills, ["git-flow"], "history of used skills is kept");
     cap = captureTurn(rt);
-    rt.faux.setResponses([cap.step]);
+    rt.faux.setResponses([cap.step, cap.step, cap.step]);
     await daemon.chat("unpinned turn", { targetWorkerId: worker.id, wait: true });
     await daemon.waitForWorker(worker.id);
     assert.ok(!cap.seen[0].includes(SKILL_MARKER), "unpinned body is gone");
@@ -155,7 +155,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     listedWorker = (await daemon.listWorkers()).find((w) => w.id === worker.id);
     assert.deepEqual(listedWorker.skillIds, ["git-flow"]);
     cap = captureTurn(rt);
-    rt.faux.setResponses([cap.step]);
+    rt.faux.setResponses([cap.step, cap.step, cap.step]);
     await daemon.chat("repinned turn", { targetWorkerId: worker.id, wait: true });
     await daemon.waitForWorker(worker.id);
     assert.ok(cap.seen[0].includes(SKILL_MARKER), "repinned body is injected again");
@@ -178,7 +178,7 @@ test("pinning skills on general, named orchestrations and workers survives resta
     assert.deepEqual((await daemon.listWorkers()).find((w) => w.id === worker.id).skillIds, []);
     assert.deepEqual((await daemon.listWorkers()).find((w) => w.id === worker.id).usedSkills, ["git-flow"]);
     const pruned = captureTurn(rt);
-    rt.faux.setResponses([pruned.step]);
+    rt.faux.setResponses([pruned.step, pruned.step, pruned.step]);
     await daemon.chat("pruned turn", { wait: true });
     assert.ok(!pruned.seen[0].includes(SKILL_MARKER), "prune refreshed conv 1 instructions");
     await assert.rejects(() => daemon.deleteSkill("git-flow"), /Unknown skill/);
@@ -214,7 +214,7 @@ test("on-demand load_skill records usedSkills without injecting unpinned bodies"
     const transcript = await daemon.readTranscript(worker.conversationId, 20);
     assert.ok(JSON.stringify(transcript).includes(SKILL_MARKER), "tool result carried the body");
     const cap = captureTurn(rt);
-    rt.faux.setResponses([cap.step]);
+    rt.faux.setResponses([cap.step, cap.step, cap.step]);
     await daemon.chat("index turn", { targetWorkerId: worker.id, wait: true });
     await daemon.waitForWorker(worker.id);
     assert.ok(cap.seen[0].includes("load_skill(slug)"), "index pointer is present");
