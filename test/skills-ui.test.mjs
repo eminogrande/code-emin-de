@@ -235,7 +235,7 @@ test("create, edit and delete a skill via the inline form", async () => {
     await flush();
     const saves = () => calls.filter((c) => c.url === "/api/skills" && c.body);
     const save = saves().pop();
-    assert.deepEqual(save.body, { slug: undefined, name: "Review", description: "when reviewing", body: "read diff" });
+    assert.deepEqual(save.body, { name: "Review", description: "when reviewing", body: "read diff" });
     assert.equal(w.document.getElementById("skill-form").hidden, true);
 
     w.document.querySelector('[data-skill-edit="deploy"]').click();
