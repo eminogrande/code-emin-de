@@ -234,6 +234,7 @@ test("create, edit and delete a skill via the inline form", async () => {
     w.document.getElementById("skill-form").dispatchEvent(new w.Event("submit"));
     await flush();
     const save = calls.filter((c) => c.url === "/api/skills").pop();
+    console.log("DBG", JSON.stringify(calls), w.document.getElementById("skill-err").textContent);
     assert.deepEqual(save.body, { slug: undefined, name: "Review", description: "when reviewing", body: "read diff" });
     assert.equal(w.document.getElementById("skill-form").hidden, true);
 
