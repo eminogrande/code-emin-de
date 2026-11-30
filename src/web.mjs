@@ -352,8 +352,8 @@ pre{padding:.75rem .9rem;overflow-x:auto;border-left:2px solid var(--rule);margi
 .cb .copy:hover,.cb .copy:focus-visible{color:var(--heading);border-color:var(--accent)}
 .mini-form{display:flex;flex-direction:column;gap:.4rem;margin:.6rem 0}
 .mini-form input,.mini-form select,.mini-form textarea{box-sizing:border-box;width:100%;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--ink);font:inherit;font-size:.8rem;padding:.35rem;resize:vertical}
-.mini-form button,.wk button,#toggle-worker-form{appearance:none;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--heading);font:inherit;font-size:.78rem;padding:.3rem .45rem;cursor:pointer}
-.mini-form button:hover,.wk button:hover,#toggle-worker-form:hover{border-color:var(--accent)}
+.mini-form button,.wk button{appearance:none;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--heading);font:inherit;font-size:.78rem;padding:.3rem .45rem;cursor:pointer}
+.mini-form button:hover,.wk button:hover{border-color:var(--accent)}
 .mini-form label{font-size:.75rem;color:var(--muted)}
 .mini-form label input{width:4.5rem;margin:0 .25rem}
 .tgroup{font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:.65rem 0 .2rem;padding-left:.15rem}
@@ -403,9 +403,6 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 .himages{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}
 .himages img{max-width:9rem;max-height:7rem;border-radius:.35rem;border:1px solid var(--rule);display:block}
 /* --- skills --- */
-#sessionSkills{display:flex;flex-wrap:wrap;gap:.25rem .3rem;align-items:center;padding:.3rem 0;font-size:.72rem;color:var(--muted);border-top:1px solid var(--rule)}
-#sessionSkills[hidden]{display:none}
-#sessionSkills .sk-label{font-size:.66rem;letter-spacing:.06em;text-transform:uppercase}
 .skill-chip{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:999px;padding:0 .5rem;font:inherit;font-size:.68rem;line-height:1.5;background:var(--paper);color:var(--muted);cursor:pointer}
 .skill-chip[aria-pressed="true"]{border-color:var(--accent);background:var(--paper-2);color:var(--heading);font-weight:600}
 .skill-chip.used{color:var(--heading);border-color:#b58900}
@@ -418,6 +415,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 .skill-item .sname{display:block;font-weight:600;word-break:break-word}
 .skill-item .sslug{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.66rem;color:var(--muted);word-break:break-all}
 .skill-item .sdesc{display:block;font-size:.74rem;color:var(--muted);margin:.15rem 0}
+.skill-item .sused{display:block;font-size:.66rem;color:#b58900;margin:.1rem 0}
 .skill-item .sacts{display:flex;gap:.3rem;align-items:center;margin-top:.25rem}
 .skill-item .sact{appearance:none;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--heading);font:inherit;font-size:.72rem;padding:.15rem .4rem;cursor:pointer}
 .skill-item .sact:hover{border-color:var(--accent)}
@@ -520,7 +518,6 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     </span>
   </div>
   <div id="statusBar" aria-live="off"></div>
-  <div id="sessionSkills" hidden aria-label="Session skills"></div>
   <form id="f">
     <div id="pending-images" hidden></div>
     <div id="composer-row">
@@ -531,16 +528,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 </main>
 <aside id="rightCol">
   <div class="sect">
-    <h2>Workers &amp; Jobs</h2>
-    <button type="button" id="toggle-worker-form">New worker / job</button>
-    <form id="new-worker" class="mini-form" hidden>
-      <input id="worker-name" maxlength="60" required placeholder="Name" aria-label="Worker name">
-      <select id="worker-mode" aria-label="Schedule"><option value="once">One-shot worker</option><option value="recurring">Recurring job</option></select>
-      <label id="worker-interval-label" hidden>Every <input id="worker-minutes" type="number" min="1" max="44640" value="5"> minutes</label>
-      <textarea id="worker-goal" rows="4" maxlength="12000" required placeholder="What should it do?"></textarea>
-      <div id="worker-skills" class="skill-pick" hidden aria-label="Pinned skills"></div>
-      <button type="submit">Start</button>
-    </form>
+    <h2>Active Jobs</h2>
     <p id="worker-form-status" class="empty" aria-live="polite"></p>
     <ul id="agents"></ul>
     <p class="empty" id="agentsEmpty">No running workers.</p>
@@ -921,8 +909,6 @@ function normalizeSkill(s) {
 function setSkills(list) {
   allSkills = (Array.isArray(list) ? list : []).map(normalizeSkill).filter(Boolean);
   renderSkillsPanel();
-  renderWorkerFormSkills();
-  renderSessionSkills();
   renderAgents(allWorkers);
 }
 
@@ -938,56 +924,17 @@ function setSessionSkillIds(ids) {
   renderAgents(allWorkers);
 }
 
-function skillChip(slug, cls, pressed, title, attr, value) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'skill-chip' + (cls ? ' ' + cls : '');
-  if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
-  if (title) b.title = title;
-  b.dataset[attr] = value;
-  const sk = allSkills.find((s) => s.slug === value);
-  b.textContent = sk ? sk.name : value;
-  return b;
-}
-
-// Active session: skills used here (pinned vs loaded on demand) + inline attach toggles.
-function renderSessionSkills() {
-  const box = document.getElementById('sessionSkills');
-  if (!box) return;
+// Skills this session has used on demand (orchestration + its workers), for the left panel.
+function usedSessionSkillIds() {
+  const out = [];
+  const add = (v) => { const slug = String(v); if (!out.includes(slug)) out.push(slug); };
   const activeOrch = orchestrationList.find((x) => x.id === currentOrchestration);
-  const pinned = sessionSkillIds();
-  const loaded = [];
-  for (const s of (Array.isArray(activeOrch?.usedSkills) ? activeOrch.usedSkills : [])) {
-    const slug = String(s);
-    if (!pinned.includes(slug) && !loaded.includes(slug)) loaded.push(slug);
-  }
+  for (const s of (Array.isArray(activeOrch?.usedSkills) ? activeOrch.usedSkills : [])) add(s);
   for (const w of allWorkers) {
     if ((w.orchestrationId || 'general') !== currentOrchestration) continue;
-    for (const s of (Array.isArray(w.usedSkills) ? w.usedSkills : [])) {
-      const slug = String(s);
-      if (!pinned.includes(slug) && !loaded.includes(slug)) loaded.push(slug);
-    }
+    for (const s of (Array.isArray(w.usedSkills) ? w.usedSkills : [])) add(s);
   }
-  box.replaceChildren();
-  box.hidden = !allSkills.length && !pinned.length && !loaded.length;
-  if (box.hidden) return;
-  const label = document.createElement('span');
-  label.className = 'sk-label';
-  label.textContent = 'Skills';
-  box.appendChild(label);
-  const seen = new Set();
-  for (const slug of pinned) {
-    seen.add(slug);
-    box.appendChild(skillChip(slug, 'used', true, 'Pinned to this session \u00b7 click to detach', 'skillToggle', slug));
-  }
-  for (const slug of loaded) {
-    seen.add(slug);
-    box.appendChild(skillChip(slug, 'used loaded', true, 'Loaded on demand (load_skill) \u00b7 click to pin', 'skillToggle', slug));
-  }
-  for (const s of allSkills) {
-    if (seen.has(s.slug)) continue;
-    box.appendChild(skillChip(s.slug, '', false, 'Attach skill to this session', 'skillToggle', s.slug));
-  }
+  return out;
 }
 
 // Sidebar list of reusable skills, reconciled in place so <details>/form state survives polls.
