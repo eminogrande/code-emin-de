@@ -403,10 +403,6 @@ textarea::placeholder{color:var(--muted);opacity:.65}
 .himages{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}
 .himages img{max-width:9rem;max-height:7rem;border-radius:.35rem;border:1px solid var(--rule);display:block}
 /* --- skills --- */
-.skill-chip{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:999px;padding:0 .5rem;font:inherit;font-size:.68rem;line-height:1.5;background:var(--paper);color:var(--muted);cursor:pointer}
-.skill-chip[aria-pressed="true"]{border-color:var(--accent);background:var(--paper-2);color:var(--heading);font-weight:600}
-.skill-chip.used{color:var(--heading);border-color:#b58900}
-.skill-chip.loaded{border-style:dashed}
 #skillsPanel summary{cursor:pointer;color:var(--heading);font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;font-weight:600;user-select:none}
 #skillsPanel .tbadge{margin-left:.25rem}
 #skillsPanel>button{margin:.4rem 0 0}
@@ -920,7 +916,7 @@ function sessionSkillIds() {
 function setSessionSkillIds(ids) {
   const o = orchestrationList.find((x) => x.id === currentOrchestration);
   if (o) o.skillIds = ids;
-  renderSessionSkills();
+  renderSkillsPanel();
   renderAgents(allWorkers);
 }
 
@@ -946,6 +942,7 @@ function renderSkillsPanel() {
   if (count) count.textContent = String(allSkills.length);
   if (empty) empty.hidden = allSkills.length > 0;
   const pinned = sessionSkillIds();
+  const used = usedSessionSkillIds();
   const known = new Set(allSkills.map((s) => s.slug));
   for (const li of Array.from(list.children)) if (!known.has(li.dataset.slug)) li.remove();
   let after = null;
@@ -958,6 +955,10 @@ function renderSkillsPanel() {
       const name = document.createElement('span'); name.className = 'sname';
       const slug = document.createElement('span'); slug.className = 'sslug';
       const desc = document.createElement('span'); desc.className = 'sdesc';
+      const usedEl = document.createElement('span');
+      usedEl.className = 'sused';
+      usedEl.hidden = true;
+      usedEl.textContent = 'used this session';
       const acts = document.createElement('div'); acts.className = 'sacts';
       const attach = document.createElement('input');
       attach.type = 'checkbox';
@@ -971,11 +972,14 @@ function renderSkillsPanel() {
       del.type = 'button'; del.className = 'sact'; del.textContent = 'Delete';
       del.dataset.skillDelete = s.slug;
       acts.append(attachLabel, edit, del);
-      li.append(name, slug, desc, acts);
+      li.append(name, slug, desc, usedEl, acts);
     }
     li.querySelector('.sname').textContent = s.name;
     li.querySelector('.sslug').textContent = s.slug;
     li.querySelector('.sdesc').textContent = s.description;
+    const isUsed = used.includes(s.slug);
+    li.querySelector('.sused').hidden = !isUsed || pinned.includes(s.slug);
+    li.querySelector('.sused').title = isUsed ? 'Used in this session (load_skill)' : '';
     li.querySelector('[data-skill-attach]').checked = pinned.includes(s.slug);
     const want = after ? after.nextElementSibling : list.firstElementChild;
     if (li !== want) list.insertBefore(li, want);
@@ -1001,10 +1005,6 @@ function fillSkillPick(box, selected, attr) {
     label.append(cb, document.createTextNode(' ' + s.name));
     box.appendChild(label);
   }
-}
-
-function renderWorkerFormSkills() {
-  fillSkillPick(document.getElementById('worker-skills'), [], 'data-worker-form-skill');
 }
 
 function skillBadge(slug, cls, title) {
@@ -1267,7 +1267,6 @@ function setTarget(id, convId, orchestrationId) {
   renderAgents(allWorkers);
   renderStatus(null, allWorkers);
   renderSkillsPanel();
-  renderSessionSkills();
   syncEditOrchForm();
   syncHistory().catch(() => {});
 }
@@ -1469,8 +1468,6 @@ async function pollWorkers() {
     renderAgents(list);
     renderStatus(d.status || null, list);
     renderSkillsPanel();
-    renderWorkerFormSkills();
-    renderSessionSkills();
     if (document.getElementById('walletCard')) pollWallet(false).catch(() => null);
     if (document.getElementById('x402Panel')) pollX402Tools().catch(() => null);
     agentsEmpty.textContent = list.length ? '' : 'No running agents.';
@@ -1538,35 +1535,6 @@ if (editOrchForm) {
     } catch (e) { orchStatus.textContent = String(e.message || e); }
   };
 }
-
-const workerForm = document.getElementById('new-worker');
-const workerMode = document.getElementById('worker-mode');
-const intervalLabel = document.getElementById('worker-interval-label');
-document.getElementById('toggle-worker-form').onclick = () => { workerForm.hidden = !workerForm.hidden; };
-workerMode.onchange = () => { intervalLabel.hidden = workerMode.value !== 'recurring'; };
-workerForm.onsubmit = async (ev) => {
-  ev.preventDefault();
-  const status = document.getElementById('worker-form-status');
-  status.textContent = 'Creating…';
-  try {
-    const mode = workerMode.value;
-    const payload = {
-      orchestrationId: currentOrchestration,
-      name: document.getElementById('worker-name').value,
-      role: document.getElementById('worker-role')?.value || 'coder',
-      goal: document.getElementById('worker-goal').value,
-      mode,
-      everyMs: mode === 'recurring' ? Number(document.getElementById('worker-minutes').value) * 60000 : undefined,
-      skillIds: Array.from((document.getElementById('worker-skills')?.querySelectorAll('input[data-worker-form-skill]:checked')) || []).map((c) => c.value),
-    };
-    const r = await fetch('/api/orchestration-workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const d = await safeJson(r);
-    if (!r.ok || d.error) throw new Error(d.error || 'Create failed');
-    workerForm.reset(); intervalLabel.hidden = true; workerForm.hidden = true;
-    status.textContent = mode === 'recurring' ? 'Recurring worker started.' : 'One-shot worker started.';
-    await pollWorkers();
-  } catch (e) { status.textContent = String(e.message || e); }
-};
 
 document.addEventListener('click', async (ev) => {
   const b = ev.target.closest?.('[data-worker-action]');
@@ -1679,7 +1647,7 @@ document.addEventListener('change', async (ev) => {
     if (!r.ok || d.error) throw new Error(d.error || 'Skill update failed');
     w.skillIds = next;
     renderAgents(allWorkers);
-    renderSessionSkills();
+    renderSkillsPanel();
   } catch (e) {
     document.getElementById('worker-form-status').textContent = String(e.message || e);
     pick.checked = !pick.checked;

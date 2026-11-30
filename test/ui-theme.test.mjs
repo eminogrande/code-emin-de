@@ -75,12 +75,12 @@ test("inline Solarized base and layout remain intact", () => {
 
 test("orchestration, chat, clipboard image and drawer contracts survive", () => {
   const d = doc();
-  for (const id of ["log", "q", "statusBar", "agents", "targets", "leftCol", "rightCol", "backdrop", "tLeft", "tRight", "agentsEmpty", "archive", "pending-images", "new-orch", "new-worker"]) {
+  for (const id of ["log", "q", "statusBar", "agents", "targets", "leftCol", "rightCol", "backdrop", "tLeft", "tRight", "agentsEmpty", "archive", "pending-images", "new-orch", "worker-form-status"]) {
     assert.ok(d.getElementById(id), "missing #" + id);
   }
   assert.equal(d.getElementById("attach-btn"), null, "clipboard composer has no image-picker button");
   assert.equal(d.getElementById("attach-input"), null, "clipboard composer has no file-picker input");
-  for (const removed of ["orch-preset", "edit-orch-preset", "orch-group", "edit-orch-group", "worker-role"]) {
+  for (const removed of ["orch-preset", "edit-orch-preset", "orch-group", "edit-orch-group", "worker-role", "sessionSkills", "new-worker", "worker-skills", "toggle-worker-form"]) {
     assert.equal(d.getElementById(removed), null, "removed fake category dropdown #" + removed);
   }
   assert.match(src, /images: payloadImages/);

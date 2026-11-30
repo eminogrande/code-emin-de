@@ -7,6 +7,14 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 chat-centric UI)
+
+- **Chat-centric orchestration UI (`src/web.mjs`, `test/skills-ui.test.mjs`, `test/chat-client.test.mjs`, `test/ui-theme.test.mjs`, `README.md`):**
+  - Removed the `#sessionSkills` chip bar above the composer; session skills are pinned only via the left `Skills` panel checkboxes, and on-demand `load_skill` usage now shows as a compact `used this session` line on the matching skill item.
+  - `#rightCol` is now active-jobs only: dropped the `#toggle-worker-form` button, the `#new-worker` form and its `#worker-skills` picker (plus `renderWorkerFormSkills` and the submit handler). `#worker-form-status` stays as the action status line. `#agents`, the recurring skill pickers and the `#archived` drawer stay; Agent Wallet and Connected Tools untouched.
+  - Rationale: worker/job creation already runs through the main chat (`spawn_worker`, daemon orchestration-worker tools), so the mirrored sidebar form only added noise. No backend routes changed.
+  - Tests re-pointed to the panel checkbox/used-marker behaviour and assert the removed DOM ids stay absent.
+
 ### Features & Fixes (2026-11-30)
 
 - **Removed suspended Google Antigravity models (`src/models.mjs`, `src/web.mjs`, `test/lead-model.test.mjs`, `test/models-failover.test.mjs`, `README.md`):** Removed all nine Gemini IDs plus Antigravity-hosted Claude Opus/Sonnet and GPT-OSS from the PaymentRequired registry, Lead dropdown, per-agent allowlist, and subscription failover. The remaining subscription failover uses DeepSeek before the existing LLMGateway, AllModels, and local-llama tiers. Regression coverage rejects every retired ID and verifies the remaining failover path.

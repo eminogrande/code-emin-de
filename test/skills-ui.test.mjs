@@ -142,7 +142,7 @@ test("Skills HTTP proxy: auth required, API pass-through and error mapping", asy
 
 // ---------------- client UI ----------------
 
-const HTML = `<!doctype html><body><div id="topbar"><button id="tLeft"></button><button id="tRight"></button></div><div id="backdrop" hidden></div><aside id="leftCol"><button data-target="lead" data-conv="1" aria-current="true">General</button><div id="targets"></div><form id="new-orch"><input id="orch-name"><button>Add</button></form><p id="orch-status"></p><div class="sect"><details id="skillsPanel"><summary>Skills <span id="skillsCount">0</span></summary><button type="button" id="skill-new">New skill</button><p id="skills-empty">No reusable skills yet.</p><ul id="skillsList"></ul><form id="skill-form" class="mini-form" hidden><input id="skill-name"><input id="skill-slug"><input id="skill-desc"><textarea id="skill-body"></textarea><p id="skill-err" hidden></p><span><button type="submit">Save</button> <button type="button" id="skill-cancel">Cancel</button></span></form></details></div></aside><main><div id="log"></div><div id="sshBar"><span id="sshDesc"></span><button id="sshApprove"></button><button id="sshDeny"></button></div><div id="statusBar"></div><div id="sessionSkills" hidden></div><form id="f"><textarea id="q"></textarea></form></main><aside id="rightCol"><button id="toggle-worker-form"></button><form id="new-worker"><input id="worker-name"><select id="worker-role"></select><select id="worker-mode"><option value="once">once</option><option value="recurring">recurring</option></select><label id="worker-interval-label" hidden><input id="worker-minutes"></label><textarea id="worker-goal"></textarea><div id="worker-skills" class="skill-pick" hidden></div><button type="submit">Start</button></form><p id="worker-form-status"></p><ul id="agents"></ul><p id="agentsEmpty"></p><details id="archived"><summary>Archived workers</summary><ul id="archive"></ul></details></aside></body>`;
+const HTML = `<!doctype html><body><div id="topbar"><button id="tLeft"></button><button id="tRight"></button></div><div id="backdrop" hidden></div><aside id="leftCol"><button data-target="lead" data-conv="1" aria-current="true">General</button><div id="targets"></div><form id="new-orch"><input id="orch-name"><button>Add</button></form><p id="orch-status"></p><div class="sect"><details id="skillsPanel"><summary>Skills <span id="skillsCount">0</span></summary><button type="button" id="skill-new">New skill</button><p id="skills-empty">No reusable skills yet.</p><ul id="skillsList"></ul><form id="skill-form" class="mini-form" hidden><input id="skill-name"><input id="skill-slug"><input id="skill-desc"><textarea id="skill-body"></textarea><p id="skill-err" hidden></p><span><button type="submit">Save</button> <button type="button" id="skill-cancel">Cancel</button></span></form></details></div></aside><main><div id="log"></div><div id="sshBar"><span id="sshDesc"></span><button id="sshApprove"></button><button id="sshDeny"></button></div><div id="statusBar"></div><form id="f"><textarea id="q"></textarea></form></main><aside id="rightCol"><p id="worker-form-status"></p><ul id="agents"></ul><p id="agentsEmpty"></p><details id="archived"><summary>Archived workers</summary><ul id="archive"></ul></details></aside></body>`;
 
 function boot({ skills = [], workers = [], orchestrations = nullptrToUndef() } = {}, opts = {}) {
   const dom = new JSDOM(HTML, { runScripts: "outside-only", pretendToBeVisual: true });
@@ -212,11 +212,14 @@ test("skills panel lists skills with textContent escaping and a visible count", 
   } finally { w.close(); }
 });
 
-test("skills toolbar hidden and poll tolerant when /api/skills is missing", async () => {
+test("no chat-chip bar and poll tolerant when /api/skills is missing", async () => {
   const { w } = boot({ skills: SKILLS, workers: [] }, { skillsMissing: true });
   try {
     await flush();
-    assert.equal(w.document.getElementById("sessionSkills").hidden, true);
+    assert.equal(w.document.getElementById("sessionSkills"), null, "chat-centric UI has no skills chip bar above the composer");
+    for (const id of ["new-worker", "worker-skills", "toggle-worker-form"]) {
+      assert.equal(w.document.getElementById(id), null, "removed DOM id #" + id);
+    }
     assert.equal(w.document.getElementById("skillsList").children.length, 0);
     assert.doesNotMatch(w.document.getElementById("agentsEmpty").textContent, /Poll failed/);
   } finally { w.close(); }
@@ -251,29 +254,28 @@ test("create, edit and delete a skill via the inline form", async () => {
   } finally { w.close(); }
 });
 
-test("attaching/detaching a skill to the active session posts skillIds and updates the bar", async () => {
+test("session attach checkbox pins a skill and posts skillIds", async () => {
   const { w, calls } = boot({ skills: SKILLS });
   try {
     await flush();
-    const bar = w.document.getElementById("sessionSkills");
-    assert.equal(bar.hidden, false, "available skills show attach chips");
-    const chip = bar.querySelector('[data-skill-toggle="deploy"]');
-    assert.ok(chip);
-    chip.click();
+    const post = () => calls.filter((c) => c.url === "/api/orchestration-update").pop();
+    let cb = w.document.querySelector('[data-skill-attach="deploy"]');
+    cb.checked = true;
+    cb.dispatchEvent(new w.Event("change", { bubbles: true }));
     await flush();
-    const post = calls.filter((c) => c.url === "/api/orchestration-update").pop();
-    assert.deepEqual(post.body, { id: "general", skillIds: ["deploy"] });
-    const pinned = w.document.getElementById("sessionSkills").querySelector('[data-skill-toggle="deploy"]');
-    assert.equal(pinned.getAttribute("aria-pressed"), "true");
-    assert.ok(pinned.classList.contains("used"));
-    pinned.click();
+    assert.deepEqual(post().body, { id: "general", skillIds: ["deploy"] });
+    cb = w.document.querySelector('[data-skill-attach="deploy"]');
+    assert.equal(cb.checked, true, "session pinned skill checkbox stays checked");
+    assert.equal(w.document.querySelector('[data-slug="deploy"] .sused').hidden, true, "pinned skill needs no used marker");
+    cb.checked = false;
+    cb.dispatchEvent(new w.Event("change", { bubbles: true }));
     await flush();
-    assert.deepEqual(calls.filter((c) => c.url === "/api/orchestration-update").pop().body, { id: "general", skillIds: [] });
-    assert.equal(w.document.querySelector('#sessionSkills [data-skill-toggle="deploy"]').getAttribute("aria-pressed"), "false");
+    assert.deepEqual(post().body, { id: "general", skillIds: [] });
+    assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, false);
   } finally { w.close(); }
 });
 
-test("session bar and worker cards distinguish pinned vs on-demand usedSkills", async () => {
+test("left panel marks on-demand usedSkills and worker cards keep pinned/loaded badges", async () => {
   const workers = [
     { id: "w-a", role: "coder", state: "running", usedSkills: ["audit"] },
     { id: "w-b", role: "coder", state: "idle_done", mode: "recurring", everyMs: 60000, skillIds: ["deploy"] },
@@ -288,13 +290,11 @@ test("session bar and worker cards distinguish pinned vs on-demand usedSkills", 
   });
   try {
     await flush();
-    const bar = w.document.getElementById("sessionSkills");
-    const pinned = bar.querySelector('[data-skill-toggle="deploy"]');
-    assert.equal(pinned.getAttribute("aria-pressed"), "true", "session pinned skill is pressed");
-    assert.equal(pinned.title, "Pinned to this session · click to detach");
-    const loaded = bar.querySelector('[data-skill-toggle="audit"]');
-    assert.ok(loaded.classList.contains("loaded"), "on-demand skill shows a distinct cue");
-    assert.match(loaded.title, /load_skill/);
+    const usedMark = w.document.querySelector('[data-slug="audit"] .sused');
+    assert.ok(usedMark, "skill item has a compact used marker");
+    assert.equal(usedMark.hidden, false, "worker usedSkills shows as used");
+    assert.match(usedMark.title, /load_skill/);
+    assert.equal(w.document.querySelector('[data-slug="deploy"] .sused').hidden, true, "pinned skill is not marked used");
 
     const cardA = w.document.querySelector('#agents li[data-id="w-a"]');
     assert.ok(cardA.querySelector(".wskills .wbadge.loaded"), "worker card shows loaded badge");
@@ -322,7 +322,7 @@ test("recurring worker job picks skills via orchestration-worker action skills",
   } finally { w.close(); }
 });
 
-test("session bar shows the session's own on-demand usedSkills and syncs sidebar checkboxes on switch", async () => {
+test("panel shows the session's own on-demand usedSkills and syncs checkboxes on switch", async () => {
   const { w } = boot({
     skills: SKILLS,
     workers: [],
@@ -333,12 +333,12 @@ test("session bar shows the session's own on-demand usedSkills and syncs sidebar
   });
   try {
     await flush();
-    const loaded = w.document.querySelector('#sessionSkills [data-skill-toggle="audit"]');
-    assert.ok(loaded && loaded.classList.contains("loaded"), "orchestration's own load_skill shows as loaded");
+    const usedMark = w.document.querySelector('[data-slug="audit"] .sused');
+    assert.ok(usedMark && !usedMark.hidden, "orchestration's own load_skill shows as used");
     assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, true);
     w.eval("setTarget('orchestration:ops', 9, 'ops')");
-    assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, false, "switching session syncs sidebar checkboxes immediately");
-    assert.equal(w.document.querySelector('#sessionSkills [data-skill-toggle="audit"]').classList.contains("loaded"), false);
+    assert.equal(w.document.querySelector('[data-skill-attach="deploy"]').checked, false, "switching session syncs panel checkboxes immediately");
+    assert.equal(w.document.querySelector('[data-slug="audit"] .sused').hidden, true, "used marker cleared on switch");
   } finally { w.close(); }
 });
 
