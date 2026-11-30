@@ -53,14 +53,21 @@ test("busy Lead prompts run concurrently and results route to the requester once
   });
   try {
     daemon = await openSwarmDaemon(rt);
-    // Reproduce production: 35 archived jobs must not block a new busy-chat task.
+    // Reproduce production: 35 archived + 2 active jobs must not block a new busy-chat task.
     await daemon.harness.commit(async (tx) => {
       const doc = await tx.doc(SwarmDoc);
       for (let i = 0; i < 35; i++) {
         const workerId = `archived-${i}`;
         doc.workers[workerId] = { workerId, orchestrationId: "general", name: workerId, role: "coder", mode: "once", enabled: false, parallelStatus: "done", createdAt: i };
       }
+      for (let i = 0; i < 2; i++) {
+        const workerId = `active-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: "general", name: workerId, role: "coder", mode: "once", enabled: true, createdAt: 100 + i };
+      }
     }, BACKGROUND_CONTEXT);
+    assert.ok((await daemon.listWorkers()).length > 25, "history alone already exceeds the old 25 cap");
+    // Real failures still surface instead of being masked by unrelated history.
+    await assert.rejects(() => daemon.chat("second", { wait: false, targetWorkerId: "ghost" }), /Unknown targetWorkerId/);
     const initial = await daemon.chat("first", { wait: false });
     const started = await daemon.chat("second", { wait: false, requestId: "req-second" });
     assert.equal(started.route, "parallel_inbox");
@@ -75,6 +82,7 @@ test("busy Lead prompts run concurrently and results route to the requester once
     second.resolve(fauxAssistantMessage("SECOND-RESULT"));
     const routed = await waitFor(async () => (await daemon.readTranscript(1, 20)).find((e) => e.kind === "swarm.parallel_result" && e.text === "SECOND-RESULT"));
     assert.equal(routed.workerId, started.workerId);
+    assert.equal((await daemon.listWorkers()).filter((w) => w.id.startsWith("active-")).length, 2, "active workers survive");
     assert.equal((await daemon.readTranscript(1, 20)).filter((e) => e.role === "user" && e.text === "second").length, 1);
     first.resolve(fauxAssistantMessage("FIRST-RESULT"));
     assert.equal(typeof (await daemon.harness.submission(initial.submissionId)).wait, "function"); // original remains independently awaitable

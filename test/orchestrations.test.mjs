@@ -118,7 +118,14 @@ test("named Lead + one-shot/recurring workers persist across real daemon restart
         const workerId = `archived-${i}`;
         doc.workers[workerId] = { workerId, orchestrationId: orch.id, name: workerId, role: "coder", mode: "once", enabled: false, createdAt: i };
       }
+      for (let i = 0; i < 2; i++) {
+        const workerId = `active-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: orch.id, name: workerId, role: "coder", mode: "once", enabled: true, createdAt: 100 + i };
+      }
     }, BACKGROUND_CONTEXT);
+    assert.ok((await daemon.listWorkers()).length > 25, "history alone already exceeds the old 25 cap");
+    // Real admission errors must still surface instead of being swallowed by history.
+    await assert.rejects(() => daemon.createOrchestrationWorker("missing", { name: "x", goal: "x" }), /Unknown orchestration/);
     const once = await daemon.createOrchestrationWorker(orch.id, {
       name: "Release", role: "coder", goal: "Prepare release", mode: "once",
     });
@@ -137,8 +144,9 @@ test("named Lead + one-shot/recurring workers persist across real daemon restart
     assert.equal(sessions[1].name, "Infrastructure");
     assert.equal(sessions[1].conversationId, orch.conversationId);
     const workers = (await daemon.listWorkers()).filter((w) => w.orchestrationId === orch.id);
-    assert.equal(workers.length, 37, "35 archived records plus both new workers survive restart");
+    assert.equal(workers.length, 39, "35 archived + 2 active records plus both new workers survive restart");
     assert.equal(workers.filter((w) => w.id.startsWith("archived-")).length, 35);
+    assert.equal(workers.filter((w) => w.id.startsWith("active-")).length, 2);
     assert.equal(workers.find((w) => w.id === once.id).mode, "once");
     const persisted = workers.find((w) => w.id === recurring.id);
     assert.equal(persisted.mode, "recurring");
@@ -154,8 +162,36 @@ test("named Lead + one-shot/recurring workers persist across real daemon restart
   }
 });
 
-test("durable scheduler executes recurring work and pause prevents submissions", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orchestrations-schedule-"));
+test("general orchestration keeps admitting workers past the old 25 cap and still dispatches", async () => {
+  const root = await mkdtemp(join(tmpdir(), "orchestrations-general-"));
+  const rt = fakeRuntime(root);
+  const daemon = await openSwarmDaemon(rt);
+  try {
+    await daemon.harness.commit(async (tx) => {
+      const doc = await tx.doc(SwarmDoc);
+      for (let i = 0; i < 30; i++) {
+        const workerId = `hist-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: "general", name: workerId, role: "coder", mode: "once", enabled: false, createdAt: i };
+      }
+      for (let i = 0; i < 2; i++) {
+        const workerId = `busy-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: "general", name: workerId, role: "coder", mode: "once", enabled: true, createdAt: 100 + i };
+      }
+    }, BACKGROUND_CONTEXT);
+    const worker = await daemon.createOrchestrationWorker("general", {
+      name: "General fix", role: "coder", goal: "GENERAL-GOAL", mode: "once",
+    });
+    assert.ok(worker.id);
+    assert.ok(await waitFor(async () => (await daemon.readTranscript(worker.conversationId, 10)).some((e) => e.role === "user" && e.text.includes("GENERAL-GOAL"))), "one-shot goal reaches the worker turn");
+    assert.equal((await daemon.listWorkers()).filter((w) => w.orchestrationId === "general").length, 33);
+  } finally {
+    await daemon.close();
+    rt.faux.unregister?.();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("durable scheduler executes recurring work and pause prevents submissions", async () => {  const root = await mkdtemp(join(tmpdir(), "orchestrations-schedule-"));
   const rt = fakeRuntime(root);
   const daemon = await openSwarmDaemon(rt);
   try {
