@@ -16,7 +16,7 @@ for (const line of envRaw.split("\n")) {
   const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
 }
-const HAS_LIVE_LLM = Boolean(process.env.LLMGATEWAY_API_KEY || process.env.ALLMODELS_API_KEY);
+const HAS_LIVE_LLM = Boolean(process.env.ROUTER_PAYMENTREQUIRED_API_KEY);
 
 test("1. V12 Slim Skeleton prompt floor intact (<=650-byte / ~153-token anchor)", async () => {
   const appendDisk = await readFile(new URL("../config/APPEND_SYSTEM.md", import.meta.url), "utf8");
@@ -129,7 +129,7 @@ test("5. Watcher preserves the last real event outcome across empty ticks", asyn
 
 test(
   "6. Live Swarm Daemon: multi-task fanout + /btw side-chat + 1-ticket/human support draft + Unix 0600 socket",
-  { skip: !HAS_LIVE_LLM && "LLMGATEWAY_API_KEY not set" },
+  { skip: !HAS_LIVE_LLM && "ROUTER_PAYMENTREQUIRED_API_KEY not set" },
   async () => {
   const rootDir = await mkdtemp(join(tmpdir(), "swarm-e2e-"));
   const dataDir = join(rootDir, "data");

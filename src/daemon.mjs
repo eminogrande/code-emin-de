@@ -30,7 +30,7 @@ import { openAgentBus } from "./bus.mjs";
 import { handleDeterministicCommand, probeProviderHealth } from "./commands.mjs";
 import { createBuiltinGuardHooks, HookRegistry } from "./hooks.mjs";
 import { decodeImage, imageId, sanitizeCorruptDurableImages } from "./image-util.mjs";
-import { createOpenModels, resolveLeadModelChoice, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
+import { createOpenModels, listWorkerModelChoices, refreshModelCatalog, resolveWorkerModelChoice, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
 import { createOptMem } from "./optmem.mjs";
 import {
   AGENT_PRESETS,
@@ -62,7 +62,8 @@ export const SwarmDoc = defineDoc({
     cronJobs: {},
     orchestrations: {}, // named durable Lead conversations; workers point back by orchestrationId
     parallelRequests: {}, // optional caller requestId -> isolated busy-Lead worker (dedupe across retries)
-    leadModelOverride: null, // { provider, modelId } from the chat model dropdown (allowlisted only)
+    leadModelOverride: null, // retired: orchestrators always use ROLE_MODELS.lead
+    workerModelOverride: null, // { provider, modelId } for new workers, validated against the live catalog
   }),
   checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
 });
@@ -322,6 +323,24 @@ export async function openSwarmDaemon({
   let x402Version = 0;
   let cachedWakeVersion = -1;
   let cachedWakeBlock = "";
+  let modelCatalog = { refreshedAt: 0, errors: {}, models: listWorkerModelChoices(models) };
+  let modelRefreshPromise = null;
+
+  async function refreshModels({ force = false } = {}) {
+    if (!force && Date.now() - modelCatalog.refreshedAt < 60_000) return modelCatalog;
+    if (modelRefreshPromise) return modelRefreshPromise;
+    modelRefreshPromise = refreshModelCatalog(models, { force: true })
+      .then((next) => {
+        modelCatalog = next;
+        return modelCatalog;
+      })
+      .finally(() => {
+        modelRefreshPromise = null;
+      });
+    return modelRefreshPromise;
+  }
+
+  await refreshModels({ force: true });
 
   async function getSharedMemoryBlock() {
     const ver = await optmem.refreshVersion();
@@ -441,7 +460,7 @@ export async function openSwarmDaemon({
             const role = kind === "support" ? "support" : kind === "social" ? "social" : "watcher";
             let convId;
             const workerId = `auto-${jobId}-${(cp.ticks || 0) + 1}`;
-            const mRef = roleModels[role] || roleModels.watcher;
+            const mRef = await resolveWorkerModel(role);
             await runtime.commit(async (tx) => {
               const c = await tx.createConversation({ ownership: { kind: "ownerless" } });
               convId = c.id;
@@ -654,18 +673,36 @@ export async function openSwarmDaemon({
     });
   }
 
-  async function resolveOrchestrationModel(modelInput) {
-    if (!modelInput) return roleModels.lead;
-    const chosen = resolveLeadModelChoice(modelInput.provider, modelInput.modelId);
-    if (!chosen || !models.getModel(chosen.provider, chosen.modelId)) {
-      throw new Error(`Unknown model ${modelInput.provider}/${modelInput.modelId}`);
+  async function resolveWorkerModel(role, modelInput = null) {
+    if (modelInput?.provider || modelInput?.modelId) {
+      const chosen = resolveWorkerModelChoice(models, modelInput.provider, modelInput.modelId);
+      if (!chosen) throw new Error(`Unknown or unavailable worker model ${modelInput.provider}/${modelInput.modelId}`);
+      return chosen;
     }
-    return chosen;
+    const swarm = await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
+    const saved = swarm?.workerModelOverride;
+    return resolveWorkerModelChoice(models, saved?.provider, saved?.modelId) || roleModels[role] || roleModels.coder;
+  }
+
+  async function setWorkerModel(provider, modelId) {
+    await refreshModels();
+    const chosen = resolveWorkerModelChoice(models, provider, modelId);
+    if (!chosen) {
+      return {
+        error: `Unknown or unavailable worker model \`${String(provider || "")}/${String(modelId || "")}\` in the live PaymentRequired Router catalog`,
+        statusCode: 400,
+      };
+    }
+    await harnessRef.commit(async (tx) => {
+      const sDoc = await tx.doc(SwarmDoc);
+      sDoc.workerModelOverride = { provider: chosen.provider, modelId: chosen.modelId, updatedAt: Date.now() };
+    }, BACKGROUND_CONTEXT);
+    return { ok: true, active: chosen };
   }
 
   async function createNamedOrchestration(input) {
     const args = validateOrchestrationInput(input, workspaceDir);
-    const chosenModel = await resolveOrchestrationModel(args.model);
+    const chosenModel = roleModels.lead;
     const swarm = await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
     if (Object.keys(swarm?.orchestrations || {}).length >= 50) throw new Error("Orchestration limit reached (50)");
     if (args.cwd && args.cwd.startsWith(workspaceDir)) {
@@ -769,7 +806,7 @@ export async function openSwarmDaemon({
       modelId: patch?.modelId !== undefined ? patch.modelId : existing.model?.modelId,
     };
     const args = validateOrchestrationInput(merged, workspaceDir);
-    const chosenModel = await resolveOrchestrationModel(args.model);
+    const chosenModel = roleModels.lead;
     if (args.cwd && args.cwd.startsWith(workspaceDir)) {
       await mkdir(args.cwd, { recursive: true });
     }
@@ -837,7 +874,7 @@ export async function openSwarmDaemon({
       if (orch.cwd) targetCwd = orch.cwd;
     }
     const workerId = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const mRef = roleModels[args.role] || roleModels.coder;
+    const mRef = await resolveWorkerModel(args.role, args.model);
     const requireVerified = args.role === "coder";
     const now = Date.now();
     let convId;
@@ -905,6 +942,8 @@ export async function openSwarmDaemon({
       properties: {
         workerId: { type: "string", description: "Unique short ID, e.g. 'w-auth' or 'rev-auth'" },
         role: { type: "string", enum: ["coder", "reviewer", "planner", "support", "social", "watcher"] },
+        provider: { type: "string", enum: ["paymentrequired"], description: "Optional PaymentRequired Router provider for this worker." },
+        modelId: { type: "string", description: "Optional live-catalog model for this worker; defaults to the selected worker model." },
         brief: { type: "string", description: "Complete task instructions, target files, and bus coordination topics." },
         requireVerified: { type: "boolean", description: "Require `Verified: PASS` before worker can finish (default true for coder)." },
         skillIds: { type: "array", items: { type: "string" }, description: "Optional pinned skill slugs (max 10)." },
@@ -913,7 +952,7 @@ export async function openSwarmDaemon({
     },
     async execute(args, api, context) {
       const role = args.role;
-      const mRef = roleModels[role] || roleModels.coder;
+      const mRef = await resolveWorkerModel(role, args.provider || args.modelId ? { provider: args.provider, modelId: args.modelId } : null);
       const requireVerified = args.requireVerified ?? role === "coder";
       const pinnedSkills = normalizeSkillIds(args.skillIds);
       const parentMeta = await api.snapshot(RoleMetaDoc, api.conversationId, context);
@@ -1687,12 +1726,8 @@ export async function openSwarmDaemon({
     rDoc.workerId = "lead";
     rDoc.orchestrationId = DEFAULT_ORCHESTRATION_ID;
     rDoc.requireVerified = false;
-    // Re-apply a durable dropdown override so it survives daemon restarts.
     const sDoc = await tx.doc(SwarmDoc);
-    const ov = sDoc.leadModelOverride;
-    const chosen = ov ? resolveLeadModelChoice(ov.provider, ov.modelId) : null;
-    if (chosen) await configure(tx, lead.id, { model: chosen });
-    else if (ov) sDoc.leadModelOverride = null;
+    sDoc.leadModelOverride = null;
   }, BACKGROUND_CONTEXT);
   syncedMemoryVersion.set(lead.id, optmem.getVersion());
 
@@ -1710,8 +1745,7 @@ export async function openSwarmDaemon({
         instructions: o.instructions || "",
       });
       const full = await composeInstructionsWithMemory(base);
-      const savedModel = o.id === DEFAULT_ORCHESTRATION_ID ? snap?.leadModelOverride : o.model;
-      const chosenModel = resolveLeadModelChoice(savedModel?.provider, savedModel?.modelId) || roleModels.lead;
+      const chosenModel = roleModels.lead;
       await harness.commit(async (tx) => {
         await configure(tx, o.convId, {
           model: chosenModel,
@@ -1782,14 +1816,10 @@ export async function openSwarmDaemon({
       totalTokens += u.totalTokens ?? 0;
       costUsd += u.cost?.total ?? 0;
     }
-    let activeProvider = roleModels.lead.provider;
-    let activeModel = roleModels.lead.modelId;
     let contextTokens = 0;
     for (let i = (leadCtx?.entries?.length || 0) - 1; i >= 0; i--) {
       const m = leadCtx.entries[i]?.model?.[0];
       if (m?.role === "assistant") {
-        if (m.provider) activeProvider = m.provider;
-        if (m.model) activeModel = m.model;
         const u = m.usage;
         const ctxTok = (u?.input || 0) + (u?.cacheRead || 0) + (u?.cacheWrite || 0) + (u?.output || 0);
         if (ctxTok > 0) {
@@ -1798,28 +1828,31 @@ export async function openSwarmDaemon({
         }
       }
     }
-    // Durable dropdown override wins: it is what the NEXT turn will run (globally, not per session).
-    const override = resolveLeadModelChoice(swarm?.leadModelOverride?.provider, swarm?.leadModelOverride?.modelId);
-    const lastUsed = { provider: activeProvider, model: activeModel };
-    if (override) {
-      activeProvider = override.provider;
-      activeModel = override.modelId;
-    }
-    const modelSpec = models.getModel(activeProvider, activeModel) || models.getModel(roleModels.lead.provider, roleModels.lead.modelId);
+    const modelSpec = models.getModel(roleModels.lead.provider, roleModels.lead.modelId);
     const contextWindow = modelSpec?.contextWindow || 1_048_576;
+    const workerModel = resolveWorkerModelChoice(models, swarm?.workerModelOverride?.provider, swarm?.workerModelOverride?.modelId) || roleModels.coder;
+    void refreshModels().catch(() => {});
     return {
       swarm: swarm ?? { workers: {}, drafts: {}, alerts: [], cronJobs: {} },
       liveTasks: inspection.tasks.length,
       pendingSubmissions: inspection.submissions.length,
       lead: {
-        provider: activeProvider,
-        model: activeModel,
-        overridden: Boolean(override),
-        lastUsed: override ? lastUsed : null,
+        provider: roleModels.lead.provider,
+        model: roleModels.lead.modelId,
+        thinking: "max",
+        overridden: false,
+        lastUsed: null,
         contextTokens,
         contextWindow,
         busy: Boolean(leadLive?.run),
       },
+      worker: {
+        provider: workerModel.provider,
+        model: workerModel.modelId,
+        overridden: Boolean(swarm?.workerModelOverride),
+      },
+      availableModels: modelCatalog.models,
+      modelCatalog: { refreshedAt: modelCatalog.refreshedAt, errors: modelCatalog.errors },
       hooks: hookRegistry.list(),
       usage: { totalTokens, costUsd: +costUsd.toFixed(5), byModel: usage?.models ?? {} },
     };
@@ -1932,7 +1965,7 @@ export async function openSwarmDaemon({
           listWorkers: listWorkersSnapshot,
           listHooks: () => hookRegistry.list(),
           probeCredits,
-          setLeadModel: (p2, m2) => setLeadModel(p2, m2),
+          setWorkerModel: (p2, m2) => setWorkerModel(p2, m2),
           conversationId: ROOT_CONVERSATION_ID,
         });
         if (cmdRes) return cmdRes;
@@ -2042,6 +2075,7 @@ export async function openSwarmDaemon({
             return { route: "parallel_inbox", status: w?.parallelStatus || "running", text: w?.parallelAnswer || "Started in parallel.", ...prior };
           }
           const workerId = `w-inbox-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+          const workerModel = await resolveWorkerModel("coder");
           let convId;
           await harness.commit(async (tx) => {
             // Admission of the original message is atomic with worker/task creation.
@@ -2053,7 +2087,7 @@ export async function openSwarmDaemon({
             const c = await tx.createConversation({ ownership: { kind: "ownerless" } });
             convId = c.id;
             await configure(tx, convId, {
-              model: roleModels.coder,
+              model: workerModel,
               thinkingLevel: ROLE_THINKING.coder || "low",
               cwd: workspaceDir,
               maxTurns: 40,
@@ -2066,7 +2100,7 @@ export async function openSwarmDaemon({
             doc.parallelRequests ||= {};
             doc.workers[workerId] = {
               workerId, orchestrationId: DEFAULT_ORCHESTRATION_ID, name: workerId, role: "coder",
-              modelId: roleModels.coder.modelId, convId, requireVerified: false, goal: text, mode: "once",
+              modelId: workerModel.modelId, convId, requireVerified: false, goal: text, mode: "once",
               enabled: true, runCount: 0, createdAt: Date.now(), parallelInbox: true, parallelStatus: "running",
               parallelContent: modelContent(`[WORKER_ID=${workerId} | ROLE=coder | WORKSPACE=${workspaceDir}]\nIndependent request from the original Lead conversation. Do not edit shared files unless the request requires it; coordinate via AgentBus before touching files owned by another worker.\n\n${text}`),
               supervisor: { status: "supervising", autoResumes: 0, nextAt: 0 },
@@ -2230,11 +2264,6 @@ export async function openSwarmDaemon({
 
     status: getStatusSnapshot,
 
-    /**
-     * Switch the Lead model (allowlisted pairs only, no arbitrary IDs/secrets).
-     * Durable in SwarmDoc so it survives reloads/restarts; applies to NEW turns globally.
-     * Refuses while Lead is busy (running turn keeps its model) and returns the stored pair.
-     */
     async scheduleForever({ jobId, kind, sourcePath = "", everyMs = 60_000 }) {
       let taskId;
       await harness.commit(async (tx) => {
@@ -2252,36 +2281,7 @@ export async function openSwarmDaemon({
 
     status: getStatusSnapshot,
 
-    /**
-     * Switch the Lead model (allowlisted pairs only, no arbitrary IDs/secrets).
-     * Durable in SwarmDoc so it survives reloads/restarts; applies to NEW turns globally.
-     * Refuses while Lead is busy (running turn keeps its model) and returns the stored pair.
-     */
-    async setLeadModel(provider, modelId) {
-      const chosen = resolveLeadModelChoice(provider, modelId);
-      if (!chosen) {
-        return {
-          error: `Unknown model \`${String(provider || "")}/${String(modelId || "")}\` (not in allowlist)`,
-          statusCode: 400,
-        };
-      }
-      if (!models.getModel(chosen.provider, chosen.modelId)) {
-        return { error: `Model \`${chosen.provider}/${chosen.modelId}\` not registered`, statusCode: 400 };
-      }
-      const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT).catch(() => null);
-      const busy = Boolean(live?.run);
-      await harness.commit(async (tx) => {
-        const sDoc = await tx.doc(SwarmDoc);
-        sDoc.leadModelOverride = { provider: chosen.provider, modelId: chosen.modelId, updatedAt: Date.now() };
-        await configure(tx, lead.id, { model: chosen });
-      }, BACKGROUND_CONTEXT);
-      return {
-        ok: true,
-        busy,
-        active: { provider: chosen.provider, modelId: chosen.modelId },
-        warning: busy ? "Lead is busy: the running turn keeps its model, the next turn uses the new one." : undefined,
-      };
-    },
+    setWorkerModel,
 
     /** Read-only sidebar list: authoritative swarm registry + live run state, running first. */
     listWorkers: listWorkersSnapshot,

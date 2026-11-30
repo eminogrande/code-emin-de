@@ -109,7 +109,7 @@ export function validateOrchestrationInput(input, workspaceDir = "") {
   return { name, preset, group, cwd, repoUrl, instructions, model, skillIds };
 }
 
-export function validateWorkerInput({ name, role = "coder", goal, mode = "once", everyMs, skillIds = [] } = {}) {
+export function validateWorkerInput({ name, role = "coder", goal, mode = "once", everyMs, skillIds = [], provider, modelId } = {}) {
   const cleanName = boundedString(name, "name", 60);
   const cleanGoal = boundedString(goal, "goal", 12_000);
   if (!WORKER_ROLES.includes(role)) throw new Error(`Unknown worker role: ${role}`);
@@ -118,7 +118,11 @@ export function validateWorkerInput({ name, role = "coder", goal, mode = "once",
   if (mode === "recurring" && (!Number.isFinite(interval) || interval < MIN_WORKER_INTERVAL_MS || interval > MAX_WORKER_INTERVAL_MS)) {
     throw new Error(`everyMs must be ${MIN_WORKER_INTERVAL_MS}–${MAX_WORKER_INTERVAL_MS}`);
   }
-  return { name: cleanName, role, goal: cleanGoal, mode, everyMs: interval, skillIds: normalizeSkillIds(skillIds) };
+  const cleanProvider = optionalBoundedString(provider, "provider", 60);
+  const cleanModelId = optionalBoundedString(modelId, "modelId", 200);
+  if (Boolean(cleanProvider) !== Boolean(cleanModelId)) throw new Error("provider and modelId must be supplied together");
+  const model = cleanProvider ? { provider: cleanProvider, modelId: cleanModelId } : null;
+  return { name: cleanName, role, goal: cleanGoal, mode, everyMs: interval, skillIds: normalizeSkillIds(skillIds), ...(model ? { model } : {}) };
 }
 
 export function isRepoBoundOrchestration(o, workspaceDir = "") {

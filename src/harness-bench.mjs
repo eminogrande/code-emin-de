@@ -600,7 +600,7 @@ export async function runSingleHarnessCandidate({
       // can never hang the parent tournament if an in-flight worker tool/generation exceeds `timeoutMs`!
       const innerOut = join(sandbox, "durable-telemetry.json");
       const provId = candidate.provider || "paymentrequired";
-      const baseUrl = candidate.baseUrl || "https://router.paymentrequired.com/v1/internal";
+      const baseUrl = candidate.baseUrl || "https://router.paymentrequired.com/v1";
       const modelId = candidate.modelId || "k3.1-pro";
       const staticApiKey = candidate.apiKey || "";
       const ctxWin = candidate.contextWindow || 1048576;

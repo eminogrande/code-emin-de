@@ -6,12 +6,13 @@
 
 - **Zero bearer tokens:** SSH accepts **only** `sk-ecdsa-sha2-nistp256@openssh.com` (`id_nuri_pcsc_sk_backup`); HTTPS (`code.emin.de`) accepts **only** enrolled hardware Passkeys (`mac-touchid` + `nuri-card-acr39u`). `swarmd` exposes **zero** TCP ports — only a `0600` Unix domain socket (`/home/swarm/.pi-durable/swarm.sock`).
 - **Prompt & Skill Discipline (`486` bytes, `~116` tokens):** Every role (`lead`, `planner`, `coder`, `reviewer`, `support`, `social`, `watcher`, `btw`) enforces the exact 4-line `V3` `CAVEMAN + ADHD MODE` prompt (`config/APPEND_SYSTEM.md`) with `enableSkills: false` (`0` skill-leak tokens).
-- **Verified Open-Weights Roster (`src/models.mjs`):**
-  - `lead` / `planner` / `reviewer` / `reviewerDeep` / `social`: `kimi-k3.1-pro`
-  - `coder`: `deepseek-v4.1-flash-uncensored` (fast: `deepseek-v4.1-flash-1017`)
-  - `support` / `watcher`: `glm-5.3`
-  - `btw` (read-only side-chat): `deepseek-v4.1-flash-1017`
-  - System-1 triage (`src/triage.mjs`): `jev-latest` (`/v1/decisions`) with deterministic offline fallback
+- **Open-Weights Roster (`src/models.mjs`):**
+  - `lead` / `planner` / `reviewer` / `reviewerDeep`: `paymentrequired/k3.1-pro` (`max`, 1M context, fixed)
+  - `coder`: `deepseek-v4.1-flash-abliterated` (fast: `glm-5.3-flash-abliterated`)
+  - `support` / `social`: `glm-5.3-abliterated`
+  - `watcher` / `btw`: `deepseek-v4.1-flash-abliterated`
+  - System-1 triage (`src/triage.mjs`): `k3.1-pro` through the same public router with deterministic offline fallback
+  - Every model ID is discovered and validated through `https://router.paymentrequired.com/v1/models`; no direct upstream provider configuration exists in the daemon.
 
 ## 1.1 Durable Multi-Orchestration Control Plane
 
@@ -51,26 +52,28 @@ The adapter reuses the exact socket contract behind `code.emin.de`: `GET /status
 
 The socket remains `0600`; MCP adds no daemon or public TCP port, bearer token, or approval layer. Existing SSH access and prompt-as-authorization remain the security boundary. `orchestration:general` resolves to the General Lead. Cancellation skips aborted queued requests and terminates active request process groups; final tool results are bounded to 4 MiB.
 
-## 2. 3-Tier Open-Weights Failover & Local Failsafe (`src/models.mjs` + `llama-failsafe.service`)
+## 2. Single-Endpoint PaymentRequired Router (`src/models.mjs`)
 
-Cloud billing exhaustion (HTTP `402`) or provider outages (`5xx` / timeouts) must **never** cause a silent shutdown. Each model stream is also bounded to **120 seconds per attempt**, so a stalled provider response cannot leave a worker pending indefinitely:
+The coding tool has exactly one model endpoint: **`https://router.paymentrequired.com/v1`**. LLMGateway, AllModels, DeepSeek, and other upstreams are router implementation details; the daemon receives no URLs or credentials for them. No direct local-model provider is registered.
 
-1. **Tier 1 (`llmgateway`):** Primary open-weights API router. On HTTP `402`/billing/5xx/network failure, trips a 5-minute circuit-breaker cooldown so subsequent turns immediately skip the dead hop.
-2. **Tier 2 (`allmodels`):** Transparently retries on the mapped open-weights equivalent (`LLMGATEWAY_TO_ALLMODELS_MAP`), followed by cheaper fallbacks (`z-ai/glm-5.3-abliterated`, `deepseek/deepseek-v4.1-flash-abliterated`) with `max_tokens` capped at `8192` to prevent upstream credit-reservation `402` errors.
-3. **Tier 3 (`local-llama` on `http://127.0.0.1:8089/v1`):**
-   - Served by `/etc/systemd/system/llama-failsafe.service` running `llama.cpp` `b12532` (`libggml-cpu-skylakex.so`, AVX2/AVX-512) with `/opt/local-models/LFM3-1.7B-Q4_K_M.gguf` (`1.02 GiB`) and flags `-t 4 -c 8192 --parallel 1 --reasoning-budget 0 --alias LFM3-1.7B-Q4_K_M`, capped at `MemoryMax=2800M`.
-   - Injects `EMERGENCY FAILSAFE MODE` into `systemPrompt` and **deterministically prepends** `⚠️ **[LOCAL FAILSAFE ACTIVE: local-llama/LFM3-1.7B-Q4_K_M]**` with the exact failed provider/model/error summary to both streaming deltas and the final message.
-   - Measured live on VPS: `pp512` `74.59–75.04 tok/s`, `tg128` `15.25–15.97 tok/s`, full E2E outage takeover in `5.28s`, total RAM used (`swarmd` + `llama-failsafe`) = `1.7 GiB / 7.6 GiB` (`5.9 GiB` available, `$0/mo` extra).
+- **OpenRouter-compatible discovery:** `GET /v1/models` refreshes on daemon startup and then in the background every 60 seconds. Provider-reported context/output limits populate both the runtime registry and worker dropdown. The last known inventory remains available during refresh failures, with errors exposed in status.
+- **Fixed orchestrators:** General, named orchestrators, planners, and reviewers always use `paymentrequired/k3.1-pro`, `max` reasoning, and the provider-advertised `1,048,576`-token context. Legacy saved orchestrator overrides are cleared on restart.
+- **Selectable workers:** the status-bar dropdown applies to new workers only and persists as `SwarmDoc.workerModelOverride`. `spawn_worker` and durable worker creation also accept a per-worker `modelId`, validated against the live catalog. Existing conversations do not change model retroactively.
+- **Router-only failover:** billing/quota/`5xx`/network errors can retry an equivalent model inside the same router, with a five-minute per-model cooldown. Kimi K3.1 Pro fails over only to Kimi K3.1 Pro Highspeed. HTTP `413` / `Request too large` is never blindly retried against another model.
+- **One credential:** `ROUTER_PAYMENTREQUIRED_API_KEY` accepts an owner-issued `nuri_sk_*` token. Permissionless callers can use the same `/v1/chat/completions` endpoint with x402 or MPP instead of an access token. Each model stream remains bounded to 120 seconds per attempt.
+
+
 
 ## 3. Deterministic Zero-LLM Control Plane (`src/commands.mjs`)
 
-Operational slash commands are intercepted at the top of `daemon.chat()` **before** System-1 triage or any LLM call (`llmCalls: 0`, `<50ms` latency). They work even if **both** cloud providers and `llama-failsafe.service` are offline:
+Operational slash commands are intercepted at the top of `daemon.chat()` **before** System-1 triage or any LLM call (`llmCalls: 0`, `<50ms` latency). They work even if the PaymentRequired Router is offline:
 
 - `/help` — Command reference (zero-LLM + LLM-routed commands)
 - `/status` — Lead model/provider/context %, token & USD spend ledger, active tasks, pending drafts, cron watchers
 - `/workers` — Authoritative worker roster (running first, role, model, phase, turns)
 - `/hooks` — Registered out-of-core guardrail & lifecycle hooks with live invocation/block/continue/error counters
-- `/credits` — Zero-token parallel `GET /models` health & billing probe across Tier 1 (`llmgateway`), Tier 2 (`allmodels`), and Tier 3 (`local-llama`)
+- `/credits` — Zero-token `GET /v1/models` reachability probe against `router.paymentrequired.com`
+- `/model [paymentrequired modelId]` — Show or select the default model for new workers from the live router catalog; the orchestrator remains fixed
 
 ## 4. Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
 

@@ -25,42 +25,25 @@ test("1. parseSlashCommand parses deterministic commands and ignores normal text
   assert.ok(DETERMINISTIC_COMMAND_NAMES.includes("/credits"));
 });
 
-test("2. probeProviderHealth reports configured/unconfigured, HTTP 402 billing exhaustion, and offline local server without throwing", async () => {
-  const fakeFetch = async (url) => {
-    if (String(url).includes("llmgateway")) {
-      return new Response('{"error":"Insufficient credits"}', { status: 402 });
-    }
-    if (String(url).includes("allmodels")) {
-      return new Response('{"data":[]}', { status: 200 });
-    }
-    throw new Error("connect ECONNREFUSED 127.0.0.1:8089");
+test("2. probeProviderHealth checks only the public PaymentRequired Router catalog", async () => {
+  const seen = [];
+  const fakeFetch = async (url, options) => {
+    seen.push({ url, options });
+    return new Response('{"error":"Insufficient credits"}', { status: 402 });
   };
-
   const results = await probeProviderHealth({
-    env: {
-      LLMGATEWAY_API_KEY: "test-key",
-      ALLMODELS_API_KEY: "test-key",
-      LOCAL_LLAMA_URL: "http://127.0.0.1:8089/v1",
-      LOCAL_LLAMA_MODEL: "LFM3-1.7B-Q4_K_M",
-    },
+    env: { ROUTER_PAYMENTREQUIRED_API_KEY: "test-key" },
     fetchImpl: fakeFetch,
     timeoutMs: 500,
   });
-
-  assert.equal(results.length, 3);
-  assert.equal(results[0].name, "llmgateway");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, "router.paymentrequired.com");
   assert.equal(results[0].ok, false);
   assert.equal(results[0].status, "HTTP 402");
   assert.match(results[0].detail, /credits exhausted/i);
-
-  assert.equal(results[1].name, "allmodels");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].status, "HTTP 200");
-
-  assert.match(results[2].name, /local-llama/);
-  assert.equal(results[2].ok, false);
-  assert.equal(results[2].status, "unreachable");
-  assert.match(results[2].detail, /ECONNREFUSED/);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://router.paymentrequired.com/v1/models");
+  assert.equal(seen[0].options.headers.Authorization, "Bearer test-key");
 });
 
 test("3. handleDeterministicCommand formats describeWorker shape (id, role, state, model, lastError) and returns null for /btw", async () => {
@@ -138,9 +121,7 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
       },
     ],
     probeCredits: async () => [
-      { name: "llmgateway", tier: "Tier 1 (Primary)", ok: false, status: "HTTP 402", latencyMs: 12, detail: "credits exhausted" },
-      { name: "allmodels", tier: "Tier 2 (Cloud Failover)", ok: false, status: "HTTP 402", latencyMs: 15, detail: "credits exhausted" },
-      { name: "local-llama (LFM3-1.7B-Q4_K_M)", tier: "Tier 3 (Local Failsafe)", ok: true, status: "HTTP 200", latencyMs: 2, detail: "reachable" },
+      { name: "router.paymentrequired.com", tier: "PaymentRequired Router", ok: true, status: "HTTP 200", latencyMs: 2, detail: "reachable" },
     ],
   });
 
@@ -174,9 +155,9 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
     const rCredits = await daemon.chat("/credits");
     assert.equal(rCredits.route, "command");
     assert.equal(rCredits.llmCalls, 0);
-    assert.match(rCredits.text, /Tier 1 \(Primary\)/);
-    assert.match(rCredits.text, /HTTP 402/);
-    assert.match(rCredits.text, /local-llama \(LFM3-1\.7B-Q4_K_M\)/);
+    assert.match(rCredits.text, /PaymentRequired Router/);
+    assert.match(rCredits.text, /router\.paymentrequired\.com/);
+    assert.match(rCredits.text, /HTTP 200/);
     assert.match(rCredits.text, /\*\*OK\*\*/);
 
     // Proof: empty / undefined input is rejected cleanly without writing a poisoned entry to durable.sqlite!

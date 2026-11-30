@@ -3,18 +3,15 @@
  *
  * Inspired by `system-on-an-agent`'s rule-based control plane:
  * Operational inspection commands execute deterministically BEFORE any LLM call,
- * spending 0 tokens and responding in <50ms even when both cloud APIs and the
- * Tier-3 local `llama-server` failsafe are completely offline.
+ * spending 0 tokens and responding in <50ms even when the model router is offline.
  *
  * Supported zero-LLM commands:
  *   - `/help`     -> Lists all deterministic zero-LLM commands + LLM-routed slash commands (`/btw`, `/reinforce`)
  *   - `/status`   -> Live Lead model/context, token/USD usage, active tasks, pending drafts, cron watchers
  *   - `/workers`  -> Authoritative worker roster (status, role, model, turns, live state)
  *   - `/hooks`    -> Registered out-of-core guardrail & lifecycle hooks (priority, events, block/trigger counts)
- *   - `/credits`  -> Zero-token provider & local failsafe health/billing reachability check
+ *   - `/credits`  -> Zero-token PaymentRequired Router reachability check
  */
-
-import { DEFAULT_LOCAL_LLAMA_MODEL } from "./models.mjs";
 
 export const DETERMINISTIC_COMMAND_NAMES = Object.freeze([
   "/help",
@@ -96,46 +93,17 @@ export async function probeProviderHealth({
   fetchImpl = fetch,
   timeoutMs = 2500,
 } = {}) {
-  const llmgKey = (env.LLMGATEWAY_API_KEY || "").trim();
-  const llmgBase = (env.LLMGATEWAY_BASE_URL || "https://api.llmgateway.io/v1").replace(/\/+$/, "");
-
-  const allmKey = (env.ALLMODELS_API_KEY || "").trim();
-  const allmBase = (env.ALLMODELS_BASE_URL || "https://api.allmodels.io/v1").replace(/\/+$/, "");
-
-  const localBase = (env.LOCAL_LLAMA_URL || "http://127.0.0.1:8089/v1").replace(/\/+$/, "");
-  const localModel = env.LOCAL_LLAMA_MODEL || DEFAULT_LOCAL_LLAMA_MODEL;
-
-  const [tier1, tier2, tier3] = await Promise.all([
-    probeEndpoint({
-      name: "llmgateway",
-      tier: "Tier 1 (Primary)",
-      url: `${llmgBase}/models`,
-      headers: llmgKey ? { Authorization: `Bearer ${llmgKey}` } : {},
-      configured: Boolean(llmgKey),
-      fetchImpl,
-      timeoutMs,
-    }),
-    probeEndpoint({
-      name: "allmodels",
-      tier: "Tier 2 (Cloud Failover)",
-      url: `${allmBase}/models`,
-      headers: allmKey ? { Authorization: `Bearer ${allmKey}` } : {},
-      configured: Boolean(allmKey),
-      fetchImpl,
-      timeoutMs,
-    }),
-    probeEndpoint({
-      name: `local-llama (${localModel})`,
-      tier: "Tier 3 (Local Failsafe)",
-      url: `${localBase}/models`,
-      headers: {},
-      configured: Boolean(localBase),
-      fetchImpl,
-      timeoutMs,
-    }),
-  ]);
-
-  return [tier1, tier2, tier3];
+  const routerKey = (env.ROUTER_PAYMENTREQUIRED_API_KEY || "").trim();
+  const routerBase = (env.ROUTER_PAYMENTREQUIRED_BASE_URL || "https://router.paymentrequired.com/v1").replace(/\/+$/, "");
+  return [await probeEndpoint({
+    name: "router.paymentrequired.com",
+    tier: "PaymentRequired Router",
+    url: `${routerBase}/models`,
+    headers: routerKey ? { Authorization: `Bearer ${routerKey}` } : {},
+    configured: true,
+    fetchImpl,
+    timeoutMs,
+  })];
 }
 
 function formatHelp() {
@@ -145,8 +113,8 @@ function formatHelp() {
     "- `/status` — Live Lead model, context usage, token/USD totals, active tasks, drafts, and watchers",
     "- `/workers` — List all registered swarm workers with role, model, state, and turn counts",
     "- `/hooks` — Inspect active out-of-core guardrail & lifecycle hooks (`beforeTool`, `afterTool`, `onYield`, `onError`)",
-    "- `/credits` — Zero-token reachability check across Tier 1 (`llmgateway`), Tier 2 (`allmodels`), and Tier 3 (`local-llama`)",
-    "- `/model [provider modelId]` — Show or switch the Lead model (allowlisted safe pairs, durable, applies to new turns)",
+    "- `/credits` — Zero-token reachability check against router.paymentrequired.com",
+    "- `/model [provider modelId]` — Show or switch the default model for new workers from the live cloud catalog",
     "",
     "**LLM-Routed Commands:**",
     "- `/btw <question>` — Concurrent read-only side-chat (does not interrupt Lead)",
@@ -239,7 +207,7 @@ export async function handleDeterministicCommand(
     listWorkers,
     listHooks,
     probeCredits = probeProviderHealth,
-    setLeadModel,
+    setWorkerModel,
     conversationId = 1,
   } = {},
 ) {
@@ -289,17 +257,18 @@ export async function handleDeterministicCommand(
       if (!provider || !modelId) {
         const st = getStatus ? await getStatus().catch(() => null) : null;
         replyText = [
-          "**Lead Model** _(deterministic, 0 LLM tokens)_",
-          `- active: \`${st?.lead?.provider || "?"}/${st?.lead?.model || "?"}\``,
+          "**Worker Model** _(deterministic, 0 LLM tokens)_",
+          `- default for new workers: \`${st?.worker?.provider || "?"}/${st?.worker?.model || "?"}\``,
+          `- orchestrator: \`${st?.lead?.provider || "?"}/${st?.lead?.model || "?"}\` (fixed, max reasoning)`,
           `- usage: \`/model <provider> <modelId>\``,
         ].join("\n");
         break;
       }
-      const res = setLeadModel ? await setLeadModel(provider, modelId) : { error: "not wired" };
+      const res = setWorkerModel ? await setWorkerModel(provider, modelId) : { error: "not wired" };
       data = res;
       replyText = res.error
-        ? `**Lead Model unchanged** — ${res.error}`
-        : `**Lead Model set** to \`${res.active.provider}/${res.active.modelId}\`${res.warning ? `\n\n⚠️ ${res.warning}` : ""}`;
+        ? `**Worker Model unchanged** — ${res.error}`
+        : `**Worker Model set** to \`${res.active.provider}/${res.active.modelId}\` for new workers`;
       break;
     }
     default:

@@ -1,27 +1,32 @@
-const DECISIONS_URL = "https://api.llmgateway.io/v1/decisions";
+const ROUTER_CHAT_URL = "https://router.paymentrequired.com/v1/chat/completions";
 
-/**
- * Call TypeSafe Jev (`jev-latest`) via LLMGateway `/v1/decisions`.
- * Strict validation + deterministic fail-open fallback so lack of network/credits never crashes the daemon.
- */
-export async function askJevDecision(input, questions, { apiKey = process.env.LLMGATEWAY_API_KEY, timeoutMs = 3500 } = {}) {
+export async function askJevDecision(input, questions, { apiKey = process.env.ROUTER_PAYMENTREQUIRED_API_KEY, timeoutMs = 3500 } = {}) {
   if (!apiKey) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(DECISIONS_URL, {
+    const res = await fetch(ROUTER_CHAT_URL, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ model: "jev-latest", input: String(input).slice(0, 50_000), questions }),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "k3.1-pro",
+        temperature: 0,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: "Answer the supplied questions. Return only JSON as {\"answers\":[{\"choice\":\"...\",\"confidence\":0..1}]}. Use only listed choices." },
+          { role: "user", content: JSON.stringify({ input: String(input).slice(0, 50_000), questions }) },
+        ],
+      }),
       signal: ctrl.signal,
     });
     if (!res.ok) return null;
     const data = await res.json();
-    if (!Array.isArray(data?.answers)) return null;
-    return { answers: data.answers, usage: data.usage ?? {} };
+    let answers = data?.answers;
+    if (!Array.isArray(answers)) {
+      try { answers = JSON.parse(data?.choices?.[0]?.message?.content || "null")?.answers; } catch { return null; }
+    }
+    if (!Array.isArray(answers)) return null;
+    return { answers, usage: data.usage ?? {} };
   } catch {
     return null;
   } finally {

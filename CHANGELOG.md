@@ -7,6 +7,14 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 single PaymentRequired Router)
+
+- **One model endpoint (`src/models.mjs`, `src/daemon.mjs`, `src/triage.mjs`, `src/commands.mjs`, `src/harness-bench.mjs`, `src/reinforce.mjs`, `.env.example`):** the coding tool now registers only `paymentrequired` at `https://router.paymentrequired.com/v1`. Direct LLMGateway, AllModels, DeepSeek, and local-provider registrations were removed; those upstreams remain private router implementation details. Discovery refreshes at startup and every 60 seconds with last-known inventory retained on failures.
+- **Fixed orchestrators + live worker selection (`src/daemon.mjs`, `src/orchestrations.mjs`, `src/web.mjs`, `src/cli.mjs`):** General, named orchestrators, planners, and reviewers always use Kimi K3.1 Pro with max reasoning and 1M context. The dropdown now selects only the default for new workers, persisted in `SwarmDoc.workerModelOverride`; per-worker IDs are validated against the live catalog. Legacy orchestrator overrides reset on restart.
+- **Router-only failover and 413 guard:** equivalent-model retries never leave PaymentRequired Router. Kimi K3.1 Pro can fail over to Kimi K3.1 Pro Highspeed with per-model cooldowns; HTTP 413/request-too-large errors are not blindly retried.
+- **Access + permissionless verification:** created revocable friend token `key_bbbb632644a3` and verified it with a real HTTP 200 `k3.1-pro` call (`X-Router-Auth: api_key`). The same public endpoint returned HTTP 402 with both x402 and MPP challenges for an unauthenticated call. No new permissionless payment was settled. Plaintext token is not committed.
+- **Docs and regression coverage (`README.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, focused tests):** synchronized the single-router architecture and token/x402/MPP setup. Full offline suite: **207 passed, 0 failed, 1 skipped** (live daemon E2E skipped without a test router credential).
+
 ### Features & Fixes (2026-11-30 Nuri-card-only SSH)
 
 - **Removed remaining traditional-key fallback (`scripts/init.sh`, `test/smoke.sh`, `test/ssh-smartcard.test.mjs`, `README.md`):** initialization seeds only three Nuri FIDO2 public keys, while the smoke path uses the Nuri handle, PC/SC provider, no agent, `IdentitiesOnly=yes`, and forced T=0. Regression coverage rejects retired key names. The real init script passed in an isolated directory; the full Docker smoke was not run because the local Docker daemon is stopped.

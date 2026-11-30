@@ -9,9 +9,8 @@
  * 3. HackMD efficiency & quality telemetry (`https://hackmd.io/@emin/HJRTseq0fg`):
  *    `testPass`, `userNudges`, `totalTokens`, `inputTokens`, `outputTokens`, `reasoningTokens`,
  *    `replyWords`, `codeLoc`, `toolCalls`, `costUsd`, `wallClockSec`.
- * 4. Blinded `human-like-retrospective-v2` 3-persona (`correctness`, `readability`, `maintainability`) frontier
- *    coding judge panel (`claude-fable-5-2` + `gpt-6.2-astra` via `LLMGATEWAY_API_KEY`) with prompt-injection guards
- *    and blinded candidate labels (`Candidate-A`, `Candidate-B`, ...).
+ * 4. Blinded `human-like-retrospective-v2` 3-persona (`correctness`, `readability`, `maintainability`) open-weights
+ *    coding judge panel (PaymentRequired Kimi + Kimi Highspeed) with prompt-injection guards and blinded candidate labels.
  */
 
 import { execFile } from "node:child_process";
@@ -50,7 +49,7 @@ export const JUDGE_PERSONAS = [
   ],
 ];
 
-export const DEFAULT_FRONTIER_JUDGES = ["claude-fable-5-2", "gpt-6.2-astra"];
+export const DEFAULT_FRONTIER_JUDGES = ["k3.1-pro", "k3.1-pro-highspeed"];
 
 /** Canonical Episode #1 extracted from live `code.emin.de` (`durable.sqlite` entry #136, base commit `5b2d6e5`). */
 export const EPISODE_1_MARKDOWN_MERMAID = {
@@ -82,17 +81,17 @@ export const EPISODE_1_MARKDOWN_MERMAID = {
 export const DEFAULT_CANDIDATES = [
   {
     id: "cand-kimi-dsflash-optmem-off",
-    leadModel: "kimi-k3.1-pro",
-    coderModel: "deepseek-v4.1-flash-uncensored",
-    reviewerModel: "glm-5.3",
+    leadModel: "k3.1-pro",
+    coderModel: "deepseek-v4.1-flash-abliterated",
+    reviewerModel: "k3.1-pro",
     optmem: false,
     supervisor: { maxAutoResumes: 2, backoffMs: 1000, intervalMs: 1000 },
   },
   {
     id: "cand-kimi-dsflash-optmem-on",
-    leadModel: "kimi-k3.1-pro",
-    coderModel: "deepseek-v4.1-flash-uncensored",
-    reviewerModel: "glm-5.3",
+    leadModel: "k3.1-pro",
+    coderModel: "deepseek-v4.1-flash-abliterated",
+    reviewerModel: "k3.1-pro",
     optmem: true,
     optmemSeedNotes: [
       "Assign 1 single coder worker when changes touch `src/web.mjs` + markdown/mermaid helpers so two coders never overwrite `src/web.mjs`.",
@@ -103,9 +102,9 @@ export const DEFAULT_CANDIDATES = [
   },
   {
     id: "cand-kimi-dsv4pro-optmem-on",
-    leadModel: "kimi-k3.1-pro",
-    coderModel: "deepseek-v4-pro",
-    reviewerModel: "glm-5.3",
+    leadModel: "k3.1-pro",
+    coderModel: "deepseek-v4.1-flash-abliterated",
+    reviewerModel: "k3.1-pro",
     optmem: true,
     optmemSeedNotes: [
       "Assign 1 single coder worker when changes touch `src/web.mjs` + markdown/mermaid helpers so two coders never overwrite `src/web.mjs`.",
@@ -115,10 +114,10 @@ export const DEFAULT_CANDIDATES = [
     supervisor: { maxAutoResumes: 2, backoffMs: 1000, intervalMs: 1000 },
   },
   {
-    id: "cand-qwen38-glm53prime-optmem-on",
-    leadModel: "qwen3.8-2.4t-a95b",
-    coderModel: "glm-5.3-prime",
-    reviewerModel: "deepseek-v4-pro",
+    id: "cand-kimi-qwen38-optmem-on",
+    leadModel: "k3.1-pro",
+    coderModel: "glm-5.3-abliterated",
+    reviewerModel: "k3.1-pro",
     optmem: true,
     optmemSeedNotes: [
       "Assign 1 single coder worker when changes touch `src/web.mjs` + markdown/mermaid helpers so two coders never overwrite `src/web.mjs`.",
@@ -208,20 +207,20 @@ export function buildJudgeUserPrompt({ blindLabel, issue, verifierSummary, patch
   ].join("\n");
 }
 
-export const JUDGE_FALLBACK_ENDPOINTS = {
-  "claude-fable-5-2": {
-    url: "https://api.allmodels.io/oai",
-    envKey: "ALLMODELS_API_KEY",
-    model: "moonshotai/kimi-k3.1-pro-abliterated",
+export const JUDGE_ENDPOINTS = {
+  "k3.1-pro": {
+    url: "https://router.paymentrequired.com/v1",
+    envKey: "ROUTER_PAYMENTREQUIRED_API_KEY",
+    model: "k3.1-pro",
   },
-  "gpt-6.2-astra": {
-    url: "https://api.allmodels.io/oai",
-    envKey: "ALLMODELS_API_KEY",
-    model: "z-ai/glm-5.3-abliterated",
+  "k3.1-pro-highspeed": {
+    url: "https://router.paymentrequired.com/v1",
+    envKey: "ROUTER_PAYMENTREQUIRED_API_KEY",
+    model: "k3.1-pro-highspeed",
   },
 };
 
-/** Call a single frontier judge (`claude-fable-5-2`, `gpt-6.2-astra`, etc.) on LLMGateway with tools disabled (with AllModels fallback on HTTP 402 billing exhaustion). */
+/** Call one open-weights judge through PaymentRequired Router with tools disabled. */
 export async function callFrontierJudge({
   judgeModel,
   personaName,
@@ -230,8 +229,8 @@ export async function callFrontierJudge({
   issue,
   verifierSummary,
   patch,
-  apiKey = process.env.LLMGATEWAY_API_KEY,
-  baseUrl = "https://api.llmgateway.io/v1",
+  apiKey,
+  baseUrl,
   fetchImpl = globalThis.fetch,
   timeoutMs = 90_000,
 }) {
@@ -285,27 +284,12 @@ export async function callFrontierJudge({
     }
   }
 
-  if (apiKey) {
-    const primary = await attemptJudgeCall(baseUrl, apiKey, judgeModel, judgeModel);
-    if (primary.valid) return primary;
-    if (!/402|billing_error|insufficient credits|No API key set|401/i.test(primary.error || "")) {
-      return { ...primary, persona: personaName };
-    }
-  }
-
-  // Fallback when LLMGateway org credits are depleted (HTTP 402) or LLMGATEWAY_API_KEY is unset
-  const fb = JUDGE_FALLBACK_ENDPOINTS[judgeModel];
-  const fbKey = fb ? process.env[fb.envKey] : null;
-  if (fb && fbKey && fetchImpl === globalThis.fetch) {
-    const secondary = await attemptJudgeCall(fb.url, fbKey, fb.model, judgeModel);
-    if (secondary.valid) {
-      return { ...secondary, rationale: `[fallback:${fb.model}] ${secondary.rationale}` };
-    }
-    return { ...secondary, persona: personaName };
-  }
-
-  if (!apiKey) throw new Error("Missing LLMGATEWAY_API_KEY for frontier judge panel");
-  return { judgeModel, persona: personaName, valid: false, error: "Judge call failed and no fallback key configured" };
+  const endpoint = JUDGE_ENDPOINTS[judgeModel];
+  const key = apiKey || process.env[endpoint?.envKey || "ROUTER_PAYMENTREQUIRED_API_KEY"];
+  const url = baseUrl || endpoint?.url || "https://router.paymentrequired.com/v1";
+  if (!key) throw new Error(`Missing ${endpoint?.envKey || "ROUTER_PAYMENTREQUIRED_API_KEY"} for open-weights judge panel`);
+  const primary = await attemptJudgeCall(url, key, endpoint?.model || judgeModel, judgeModel);
+  return { ...primary, persona: personaName };
 }
 
 /** Run the full 3-persona × N-frontier-models blinded ensemble on a candidate's patch + test output. */
@@ -316,7 +300,7 @@ export async function scoreWithFrontierPanel({
   patch,
   judges = DEFAULT_FRONTIER_JUDGES,
   personas = JUDGE_PERSONAS,
-  apiKey = process.env.LLMGATEWAY_API_KEY,
+  apiKey,
   fetchImpl = globalThis.fetch,
 }) {
   const tasks = [];
@@ -393,11 +377,11 @@ export async function executeCandidateEpisode({
 
   const roleModels = {
     ...ROLE_MODELS,
-    lead: { provider: candidate.leadProvider || "llmgateway", modelId: candidate.leadModel },
-    coder: { provider: candidate.coderProvider || "llmgateway", modelId: candidate.coderModel },
-    coderFast: { provider: candidate.coderProvider || "llmgateway", modelId: candidate.coderModel },
-    reviewer: { provider: candidate.reviewerProvider || "llmgateway", modelId: candidate.reviewerModel || "glm-5.3" },
-    planner: { provider: candidate.reviewerProvider || "llmgateway", modelId: candidate.reviewerModel || "glm-5.3" },
+    lead: { ...ROLE_MODELS.lead },
+    coder: { provider: "paymentrequired", modelId: candidate.coderModel },
+    coderFast: { provider: "paymentrequired", modelId: candidate.coderModel },
+    reviewer: { ...ROLE_MODELS.reviewer },
+    planner: { ...ROLE_MODELS.planner },
   };
 
   const t0 = Date.now();

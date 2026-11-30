@@ -193,7 +193,7 @@ export async function startUnixSocketServer({
       }
       if (req.method === "POST" && url.pathname === "/model") {
         const body = await readJsonBody(req);
-        const out = await daemon.setLeadModel(body.provider, body.modelId);
+        const out = await daemon.setWorkerModel(body.provider, body.modelId);
         return send(out?.statusCode === 400 ? 400 : 200, out);
       }
       if (req.method === "POST" && url.pathname === "/cron") {

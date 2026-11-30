@@ -82,7 +82,7 @@ test("orchestration, chat, clipboard image and drawer contracts survive", () => 
   assert.match(d.getElementById("composer-hint").textContent, /Ctrl\/Cmd\+S = steer current turn/);
   assert.equal(d.getElementById("attach-btn"), null, "clipboard composer has no image-picker button");
   assert.equal(d.getElementById("attach-input"), null, "clipboard composer has no file-picker input");
-  for (const removed of ["orch-preset", "edit-orch-preset", "orch-group", "edit-orch-group", "worker-role", "sessionSkills", "new-worker", "worker-skills", "toggle-worker-form"]) {
+  for (const removed of ["orch-preset", "edit-orch-preset", "orch-group", "edit-orch-group", "orch-model", "edit-orch-model", "worker-role", "sessionSkills", "new-worker", "worker-skills", "toggle-worker-form"]) {
     assert.equal(d.getElementById(removed), null, "removed fake category dropdown #" + removed);
   }
   assert.match(src, /images: payloadImages/);

@@ -4,7 +4,7 @@ A durable, self-hosting, **open-weights-only** multi-agent coding, review, memor
 
 > **Never guess, never trust vibes — measure every prompt byte, harness invariant, failover hop, and hardware dollar against real benchmarks.**
 
-Live deployment: `https://agent.emin.de` (with `https://code.emin.de` running in parallel via multi-origin `WEBAUTHN_ORIGINS` Passkey isolation; Ubuntu 24.04 LTS, 4 vCPU Skylake / 7.6 GiB RAM, hardware Passkey / FIDO2 Smartcard auth, `0` bearer tokens, `$0/mo` Tier-3 local `llama.cpp` failsafe). Login and chat use a transparent inline 🤔 SVG favicon, so no extra asset request or opaque background. Chat tables scroll instead of splitting words, and tinted **You** bubbles plus **Kimi** labels keep message authorship obvious. Bubbles stay tight with no extra blank lines (`compactBreaks()` strips inter-block/void-tag newlines while keeping in-paragraph breaks and code blocks byte-exact, and `.m.u` resets first/last-child margins). Rapid Enter/submit messages receive unique request IDs and run independently when Lead is busy; only explicit Ctrl/Cmd+S steers the active Lead turn.
+Live deployment: `https://agent.emin.de` (with `https://code.emin.de` running in parallel via multi-origin `WEBAUTHN_ORIGINS` Passkey isolation; Ubuntu 24.04 LTS, 4 vCPU Skylake / 7.6 GiB RAM, hardware Passkey / FIDO2 Smartcard auth, `0` bearer tokens, one PaymentRequired Router endpoint). Login and chat use a transparent inline 🤔 SVG favicon, so no extra asset request or opaque background. Chat tables scroll instead of splitting words, and tinted **You** bubbles plus **Kimi** labels keep message authorship obvious. Bubbles stay tight with no extra blank lines (`compactBreaks()` strips inter-block/void-tag newlines while keeping in-paragraph breaks and code blocks byte-exact, and `.m.u` resets first/last-child margins). Rapid Enter/submit messages receive unique request IDs and run independently when Lead is busy; only explicit Ctrl/Cmd+S steers the active Lead turn.
 
 ---
 
@@ -17,7 +17,7 @@ Live deployment: `https://agent.emin.de` (with `https://code.emin.de` running in
    - [3.2 Cross-Harness Benchmark: Same Model (`Kimi K3.1 Pro`), 4 Harnesses](#32-cross-harness-benchmark-same-model-kimi-k31-pro-4-harnesses)
    - [3.3 Isolated Docker `/reinforce` Replay Benchmark](#33-isolated-docker-reinforce-replay-benchmark)
    - [3.4 Local vs. Cloud Model Reality Check (`ep4` + VPS `llama-bench`)](#34-local-vs-cloud-model-reality-check-ep4--vps-llama-bench)
-4. [3-Tier Open-Weights Failover & Zero-Silent-Shutdown Local Failsafe](#4-3-tier-open-weights-failover--zero-silent-shutdown-local-failsafe)
+4. [Single-Endpoint PaymentRequired Router](#4-single-endpoint-paymentrequired-router)
 5. [Deterministic Zero-LLM Slash Commands (`src/commands.mjs`)](#5-deterministic-zero-llm-slash-commands-srccommandsmjs)
 6. [Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)](#6-out-of-core-guardrail--lifecycle-hook-registry-srchooksmjs)
 7. [Open-Weights Role Roster & Hard Invariants](#7-open-weights-role-roster--hard-invariants)
@@ -36,7 +36,7 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 | :--- | :--- | :--- |
 | **1. Hidden prompt & skill bloat** | Harnesses silently inject `6,700+` tokens of unused skill catalogs into every turn, blowing budgets and confusing small/fast models. | Strict **612-char (`~153`-token) V12 ultra-slim skeleton prompt floor** (`config/APPEND_SYSTEM.md`, `open-frontier-swe-bench` Round 11 winner across 1.7B + Flash + Frontier: 47% smaller than V11, zero 1.7B parroting, -41% XHigh thinking, -54% 1.7B wall time) + `enableSkills: false` / `--no-skills`. Turning off skill leak jumped `pi-cli` from **`0/100` to `87.67/100`** on `ep3`. |
 | **2. "Hallucinated PASS" & paraphrased specs** | Orchestrators paraphrase public function signatures when delegating, or workers claim "tests pass" without running them. | **Verbatim Spec Rule** in `src/prompts.mjs` + deterministic **`coder-hard-test-gate`** in `src/hooks.mjs` that actually runs `node --check` + `node --test` on disk before allowing a worker to yield. Jumped `pi-durable-swarm` from **`19.33/100` to `95.33/100`** (#1 across 4 harnesses). |
-| **3. Silent outages when credits run dry** | When a cloud API returns HTTP `402` or `5xx`, the agent dies silently and even basic status checks fail because they route through the LLM. | **3-tier open-weights failover** (`llmgateway` -> `allmodels` -> local VPS `llama-server` with an explicit `⚠️ [LOCAL FAILSAFE ACTIVE]` banner listing exact failed providers) **plus** **deterministic zero-LLM slash commands** (`/status`, `/workers`, `/hooks`, `/credits`, `/help`) that answer in `<50ms` even if **all** cloud & local models are dead. |
+| **3. Provider sprawl & silent outages** | Direct provider URLs and credentials drift, stale model IDs break calls, and operational commands fail when the model API is down. | **One PaymentRequired Router endpoint** with live model discovery, router-only equivalent-model failover, fixed 1M/max Kimi orchestrators, and **deterministic zero-LLM slash commands** (`/status`, `/workers`, `/hooks`, `/credits`, `/help`) that keep working during router outages. |
 | **4. Guardrails tangled inside orchestration** | Security rules (read-only roles, destructive bash blocking, draft-only outbound blocks) get buried inside monolithic loops where they are hard to audit, test, or extend. | **Out-of-core `HookRegistry`** (`src/hooks.mjs`) with strict manifests (`id`, `description`, `priority`, `events`), fail-closed `beforeTool`, `afterTool`, `onYield`, isolated `onError`, and live counters inspectable via `/hooks` and `GET /hooks`. |
 
 ---
@@ -75,12 +75,11 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 │  └──────────────────┬────────────────────┘   ┌────────────────────────────────────┐  │
 │                     ▼                        │ 4. Durable State & Coordination    │  │
 │  ┌───────────────────────────────────────┐   │    • SQLite Harness (durable.sqlite│  │
-│  │ 5. 3-Tier Open-Weights Router         │   │    • AgentBus FTS5 (bus.sqlite)    │  │
+│  │ 5. PaymentRequired Router             │   │    • AgentBus FTS5 (bus.sqlite)    │  │
 │  │    src/models.mjs                     │   │    • OptMem (Lead-only writer)     │  │
-│  │    Tier 1: llmgateway (5m breaker)    │   │    • Supervisor (turn_limit resume)│  │
-│  │    Tier 2: allmodels (max_tok 8192)   │   └────────────────────────────────────┘  │
-│  │    Tier 3: local-llama (127.0.0.1:8089│                                           │
-│  │            LFM3-1.7B-Q4_K_M + banner) │                                           │
+│  │    router.paymentrequired.com/v1      │   │    • Supervisor (turn_limit resume)│  │
+│  │    live models + router-only failover │   └────────────────────────────────────┘  │
+│  │    Kimi orchestrators + worker choice │                                           │
 │  └───────────────────────────────────────┘                                           │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -152,39 +151,37 @@ See [`bench/harbor-emin/README.md`](bench/harbor-emin/README.md) for the exact s
 
 ---
 
-## 4. 3-Tier Open-Weights Failover & Zero-Silent-Shutdown Local Failsafe
+## 4. Single-Endpoint PaymentRequired Router
 
-Implemented in [`src/models.mjs`](src/models.mjs) (`attachOpenWeightsFailover`) and tested in [`test/models-failover.test.mjs`](test/models-failover.test.mjs):
+Implemented in [`src/models.mjs`](src/models.mjs) and tested in [`test/models-failover.test.mjs`](test/models-failover.test.mjs). The coding tool uses exactly one endpoint and one credential:
 
 ```text
-Request (e.g. llmgateway/kimi-k3.1-pro)
-  │
-  ├─► Tier 1: llmgateway (primary open-weights router)
-  │     └─ On HTTP 402 / billing / 5xx / timeout -> trips 5-min circuit breaker
-  │
-  ├─► Tier 2: allmodels (mapped equivalent -> z-ai/glm-5.3-abliterated -> deepseek-v4.1-flash-abliterated)
-  │     └─ Caps max_tokens <= 8192 to avoid upstream 402 reservation rejections
-  │
-  └─► Tier 3: local-llama (http://127.0.0.1:8089/v1 — LFM3-1.7B-Q4_K_M via llama-failsafe.service)
-        ├─ Injects EMERGENCY FAILSAFE MODE into systemPrompt
-        └─ Deterministically prepends banner to BOTH stream and final message:
-           ⚠️ [LOCAL FAILSAFE ACTIVE: `local-llama/LFM3-1.7B-Q4_K_M`]
-           Cloud APIs unavailable (<exact provider/model/error per failed hop>).
-           Top up credits / check provider keys to restore full cloud frontier models.
+https://router.paymentrequired.com/v1
+  ├─ GET  /models                 live OpenRouter-compatible catalog
+  ├─ GET  /models/:id             exact model metadata
+  ├─ POST /chat/completions       nuri_sk_* token OR permissionless x402 / MPP
+  └─ POST /auto/chat/completions  router-managed smart tier selection
 ```
 
-**Why the banner is deterministic (not LLM-generated):** A 1.7B model under outage conditions can forget to mention *which* cloud provider returned `402` vs `503`. Prepending `formatLocalFailsafeBanner()` directly in `src/models.mjs` guarantees outages are **never silent** and always surface exact diagnostic proof.
+- **Upstreams stay private:** LLMGateway, AllModels, DeepSeek, and other providers can be used inside the router, but the coding tool has no direct URLs, provider registrations, or credentials for them. No direct local-model provider is registered.
+- **Live inventory:** the catalog refreshes at startup and in the background every 60 seconds. Provider-reported context/output limits drive both runtime validation and the worker dropdown. Failed refreshes retain the last known inventory and surface the error.
+- **Fixed orchestrators:** General, named orchestrators, planners, and reviewers always use `paymentrequired/k3.1-pro`, `max` reasoning, and `1,048,576` context. Saved orchestrator overrides are cleared on restart.
+- **Worker choice:** the dropdown selects the default model for new workers, persisted in `SwarmDoc.workerModelOverride`. Per-worker `modelId` overrides are also validated against the live catalog.
+- **Router-only failover:** quota/billing/`5xx`/network failures retry only equivalent models inside this router, with five-minute per-model cooldowns. Kimi K3.1 Pro can fail over to Kimi K3.1 Pro Highspeed. HTTP `413` is not blindly retried.
 
-**VPS Service (`llama-failsafe.service`):**
-- Runs `llama.cpp` `b12532` (`libggml-cpu-skylakex.so` using AVX2/AVX-512 on Xeon Skylake) bound exclusively to `127.0.0.1:8089`.
-- Flags: `-t 4 -c 8192 --parallel 1 --reasoning-budget 0 --alias LFM3-1.7B-Q4_K_M` (`--reasoning-budget 0` prevents the 1.7B model from spending its token budget inside hidden thinking tags, cutting reply latency from `13.97s` empty -> `5.28s` clean answer).
-- `MemoryMax=2800M` — total VPS footprint with both `swarmd` and `llama-failsafe` running is **`1.7 GiB / 7.6 GiB`** (`5.9 GiB` available).
+### Access token or permissionless payment
+
+Use an owner-issued `nuri_sk_*` friend token as `ROUTER_PAYMENTREQUIRED_API_KEY`, or make the same OpenRouter-compatible call with an x402 or MPP client and no API token. Owners create/revoke friend tokens on the router host with `router-auth key add <name>` and `router-auth key revoke <key-id>`; plaintext is shown once and only its hash is stored.
+
+```sh
+curl https://router.paymentrequired.com/v1/chat/completions   -H "Authorization: Bearer $ROUTER_PAYMENTREQUIRED_API_KEY"   -H "Content-Type: application/json"   -d model:k3.1-pro
+```
 
 ---
 
 ## 5. Deterministic Zero-LLM Slash Commands (`src/commands.mjs`)
 
-Inspired by `system-on-an-agent`'s rule-based control plane: operational commands intercept `daemon.chat()` **before** triage or any LLM call (`llmCalls: 0`, `<50ms` response time). Even if Tier 1, Tier 2, **and** Tier 3 local `llama-server` are all simultaneously offline, operators can still inspect the swarm:
+Inspired by `system-on-an-agent`'s rule-based control plane: operational commands intercept `daemon.chat()` **before** triage or any LLM call (`llmCalls: 0`, `<50ms` response time). Even if the PaymentRequired Router is offline, operators can still inspect the swarm:
 
 | Command | LLM Calls | What It Does |
 | :--- | :---: | :--- |
@@ -192,10 +189,10 @@ Inspired by `system-on-an-agent`'s rule-based control plane: operational command
 | `/status` | `0` | Reports active Lead provider/model, busy/idle state, context window usage (`%`), total session tokens & USD spend, live tasks, workers, pending drafts, and forever-watchers. |
 | `/workers` | `0` | Lists every registered worker sorted running-first with role, model, phase/status, and turn count (`turns/maxTurns`). |
 | `/hooks` | `0` | Lists all registered out-of-core guardrail & lifecycle hooks with enabled status, priority, events, and live `calls / blocks / continues / errors` counters. |
-| `/model [provider modelId]` | `0` | Shows or switches the Lead model from a fixed allowlist of verified open-weights pairs (e.g. `llmgateway/kimi-k3.1-pro`, `allmodels/moonshotai/kimi-k3.1-pro-abliterated`). Durable in `SwarmDoc.leadModelOverride`; arbitrary IDs are rejected. |
-| `/credits` | `0` | Runs a parallel zero-token `GET /models` health & billing probe against Tier 1 (`llmgateway`), Tier 2 (`allmodels`), and Tier 3 (`local-llama`), reporting exact HTTP status (`200`, `402 credits exhausted`, `401`, `unreachable`) and latency in ms. |
+| `/model [paymentrequired modelId]` | `0` | Shows or selects the default model for new workers from the live PaymentRequired Router catalog. Durable in `SwarmDoc.workerModelOverride`; unavailable IDs and other providers are rejected. |
+| `/credits` | `0` | Runs a zero-token `GET /v1/models` probe against `router.paymentrequired.com`, reporting exact HTTP status and latency. |
 
-**Lead model dropdown (`#statusBar`)** — the same allowlist is a `<select>` in the chat status bar; changes `POST /api/model` (passkey-session only) → daemon `POST /model`, validated against `LEAD_MODEL_CHOICES` (`src/models.mjs`), so no arbitrary model/provider can be persisted and no extra secrets/OAuth are needed. The choice is **global and applies to new turns** (never retroactively to a running turn), survives restarts, is disabled while Lead is busy, and a rejected switch restores the previous value with an inline error (e.g. an `allmodels` quota error is shown, never faked as switched).
+**Worker model dropdown (`#statusBar`)** — the status bar shows a fixed read-only `Orchestrator · Kimi K3.1 Pro · 1M · max` label plus a live worker `<select>`. Changes use `POST /api/model` (passkey-session only) → daemon `POST /model`, validated against the current router registry. The choice applies only to new workers, survives restarts, and never changes an orchestrator or an existing worker. Refresh failures retain the previous choices and expose an inline error.
 
 **LLM-routed slash commands** (intentionally go through models):
 - `/btw <question>` — Routes to an isolated read-only side-chat conversation (`deepseek-v4.1-flash-1017`) without blocking or interrupting Lead.
@@ -258,17 +255,17 @@ const daemon = await openSwarmDaemon({
 
 ## 7. Open-Weights Role Roster & Hard Invariants
 
-Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`, all overrideable via env vars). General and named orchestrators use **`llmgateway/kimi-k3.1-pro` with `max` reasoning** by default. Startup replaces stale Neon environment or saved model overrides with that pair, while valid non-Antigravity explicit overrides survive. Orchestrators/planners/reviewers default to **`thinkingLevel: "max"`**, while `coder` workers, recurring jobs, watchers, support, and `/btw` default to **`"low"`** for fast execution. Setting `PAYMENTREQUIRED_FAILOVER=1` enables per-model cooldown failover across remaining live subscription/router buckets (`deepseek-v4.1-flash-abliterated`) before falling back to cheap `llmgateway/deepseek-v4.1-flash-uncensored` → `allmodels` (DeepSeek abliterated) → Tier-3 `local-llama`:
+Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`). General, named orchestrators, planners, and reviewers always use **`paymentrequired/k3.1-pro` with `max` reasoning and 1M context**; saved orchestrator overrides are cleared on restart. Workers default to the IDs below unless the live worker dropdown or a per-worker override selects another model. Worker thinking defaults to **`"low"`** for fast execution, and failover stays inside the PaymentRequired Router.
 
 | Role | Default Open-Weights Model | Tools & Invariant |
 | :--- | :--- | :--- |
-| **`lead`** | `kimi-k3.1-pro` (`max`) | Orchestrator, parallel worker fan-out, Verbatim Spec Rule, serialized shared OptMem (`memory_wake`/`memory_note`/`memory_recall`, auto-injected across all orchestrators), sole `swarm-ctl` / `git push` owner. |
-| **`planner`** | `kimi-k3.1-pro` (`max`) | Strictly read-only (`readonly-role-guard`); outputs `<=5` atomic steps with exact paths & verification commands. |
-| **`coder`** | `deepseek-v4.1-flash-uncensored` (`max`, fails over to `allmodels` `deepseek/deepseek-v4.1-flash-abliterated` `max`; fast: `deepseek-v4.1-flash-1017`) | Full workspace coding + `bus_send`/`read_sibling`; guarded by `coder-hard-test-gate` and `subagent-deploy-guard`. |
-| **`reviewer`** | `kimi-k3.1-pro` | Strictly read-only security/bug audit (`VERDICT: APPROVE` or `REQUEST_CHANGES`). |
-| **`support` / `social`** | `glm-5.3` / `kimi-k3.1-pro` | **Draft-only** (`save_draft`, 1 ticket per human on support); outbound sends blocked by `draft-only-outbound-guard`. |
-| **`watcher`** | `glm-5.3` + System-1 triage (`src/triage.mjs`) | Forever-agent polling; stays silent on routine noise (`0` LLM wakeups) and surfaces only verified errors/drafts. |
-| **`btw`** | `deepseek-v4.1-flash-1017` | Read-only concurrent side-chat; zero file mutation, zero `bash`. |
+| **`lead`** | `k3.1-pro` (`max`, fixed) | Orchestrator, parallel worker fan-out, Verbatim Spec Rule, serialized shared OptMem (`memory_wake`/`memory_note`/`memory_recall`, auto-injected across all orchestrators), sole `swarm-ctl` / `git push` owner. |
+| **`planner`** | `k3.1-pro` (`max`, fixed) | Strictly read-only (`readonly-role-guard`); outputs `<=5` atomic steps with exact paths & verification commands. |
+| **`coder`** | `deepseek-v4.1-flash-abliterated` (`low`; fast: `glm-5.3-flash-abliterated`) | Full workspace coding + `bus_send`/`read_sibling`; guarded by `coder-hard-test-gate` and `subagent-deploy-guard`. |
+| **`reviewer`** | `k3.1-pro` (`max`, fixed) | Strictly read-only security/bug audit (`VERDICT: APPROVE` or `REQUEST_CHANGES`). |
+| **`support` / `social`** | `glm-5.3-abliterated` | **Draft-only** (`save_draft`, 1 ticket per human on support); outbound sends blocked by `draft-only-outbound-guard`. |
+| **`watcher`** | `deepseek-v4.1-flash-abliterated` + Router triage (`src/triage.mjs`) | Forever-agent polling; stays silent on routine noise (`0` LLM wakeups) and surfaces only verified errors/drafts. |
+| **`btw`** | `deepseek-v4.1-flash-abliterated` | Read-only concurrent side-chat; zero file mutation, zero `bash`. |
 
 ---
 
@@ -290,37 +287,27 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full details and diagrams
 ### Prerequisites
 
 - Node.js `>= 22.19.0` (uses built-in `node:sqlite` and `node:test`)
-- At least one open-weights API key (`LLMGATEWAY_API_KEY` and/or `ALLMODELS_API_KEY`), a free router key (`ROUTER_PAYMENTREQUIRED_API_KEY`), or a local OpenAI-compatible `llama-server` on `LOCAL_LLAMA_URL` (`http://127.0.0.1:8089/v1`)
+- One owner-issued `nuri_sk_*` access token in `ROUTER_PAYMENTREQUIRED_API_KEY`. Permissionless x402/MPP callers do not need this token.
 
 ### Local / VPS Setup
 
 ```sh
-cp .env.example .env              # set LLMGATEWAY_API_KEY / ALLMODELS_API_KEY (chmod 600 .env)
+cp .env.example .env              # set ROUTER_PAYMENTREQUIRED_API_KEY (chmod 600 .env)
 npm install
 ```
 
 `jsdom` is a **production dependency** because `src/markdown.mjs` imports it at runtime. Production deploys use `npm ci --omit=dev --ignore-scripts` and therefore retain it.
 
-### Free / Subscription Router Lead Models (`paymentrequired`)
+### PaymentRequired Router (`paymentrequired`)
 
-The internal router is a built-in provider (`PaymentRequired Free`) at
-`https://router.paymentrequired.com/v1/internal` (OpenAI-compatible), backing Kimi and open-weights models.
-Google Antigravity and every dependent model ID are removed. Available IDs: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `kimi-for-coding`,
-`kimi-for-coding-highspeed`, `deepseek-v4.1-flash-abliterated`,
-`glm-5.3-abliterated`, `glm-5.3-flash-abliterated`,
-`cohere/north-mini-code:free`, `dots-studio/dots-3-note-preview:free`,
-`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`,
-`nvidia/nemotron-3.5-lightning:free` — all selectable globally on `General` or per-agent on any named
-Agent-Orchestrator (`1M` context windows aligned 1:1 with `router-paymentrequired-com`, no artificial client-side `max_tokens` clamp, native `64K`–`128K` output limits, with `reasoning.effort = "max"`).
+The only provider is `PaymentRequired Router` at **`https://router.paymentrequired.com/v1`**. Its public OpenRouter-compatible catalog determines which models are available; upstream providers and credentials remain private to the router. Kimi K3.1 Pro advertises `1,048,576` context and `65,536` max output tokens. The daemon refreshes this metadata instead of maintaining separate model lists in the browser.
 
 ```sh
-ROUTER_PAYMENTREQUIRED_API_KEY=<key>   # in .env only, never committed
+ROUTER_PAYMENTREQUIRED_BASE_URL=https://router.paymentrequired.com/v1
+ROUTER_PAYMENTREQUIRED_API_KEY=<nuri_sk_token>   # in .env only, never committed
 ```
 
-Catalog costs are declared `0` because the endpoint is free; labels say *free router* rather than
-*subscription/OAuth* since no Moonshot billing identity is verified for it. `paymentrequired` requests
-skip cross-provider failover, so the router's real error (quota, outage) is shown
-instead of a silent downgrade.
+The orchestrator is always `k3.1-pro` with `max` reasoning. Worker defaults come from the dropdown or `MODEL_*` environment overrides and must exist in the live catalog. Router quota/billing/`5xx`/network failures can retry an equivalent model with per-model cooldowns; no request ever leaves the PaymentRequired Router for a direct upstream provider.
 
 ### Typed Agent-Orchestrators & Grouped Sidebar
 
@@ -375,7 +362,7 @@ Tests: `test/images.test.mjs` (sniff/caps/dimensions/store), `test/chat-images.t
 The chat uses only its native Solarized layout and controls. No external component library, theme,
 stylesheet, framework, or credit link is loaded. Code blocks have a small local **Copy / Copied**
 button implemented in `src/markdown.mjs`, `src/chat-client.js`, and inline CSS in `src/web.mjs`.
-- **Single-line `#statusBar`:** renders the Lead model selector, context free %, and active worker count on one single line (`flex-wrap: nowrap; white-space: nowrap; overflow-x: auto`).
+- **Single-line `#statusBar`:** renders the fixed orchestrator label, live worker-model selector, context free %, and active worker count on one single line (`flex-wrap: nowrap; white-space: nowrap; overflow-x: auto`).
 - **Automatic archiving of finished one-shot workers:** only currently running workers (`state === 'running'`) and permanent recurring workers (`mode === 'recurring'`) remain in the active `#agents` list and status bar total (`isActiveWorker`). Finished or stopped one-shot workers (`mode !== 'recurring'`) automatically move into the collapsible `<details id="archived"><summary>Archived workers (N)</summary><ul id="archive"></ul></details>` drawer so old completed tasks never clutter the active count or block new worker creation.
 - **Optimistic bubble reconciliation & Live CoT:** Optimistic `.pending` chat bubbles reconcile deterministically against `/api/history` as soon as `/api/chat` settles so sent user messages and ephemeral slash-command outputs never stay pinned below newer transcript entries. Collapsible Chain-of-Thought (`<details class="cot">` in `#log` and `<details class="wcot">` on agent cards in `#agents`) streams live reasoning (`thinking`) and active tool executions from `LiveDoc` at 1-second busy-poll intervals while defaulting to collapsed on completed turns and preserving manual open/close toggle state across polls.
 Tests: `test/ui-theme.test.mjs`, `test/markdown.test.mjs`, `test/chat-client.test.mjs`, and browser E2E coverage.
@@ -392,7 +379,7 @@ for t in test/*.test.mjs; do
   node --no-warnings --test "$t" || exit 1
 done
 
-# Optional: run live E2E swarm test (requires LLMGATEWAY_API_KEY or ALLMODELS_API_KEY)
+# Optional: run live E2E swarm test (requires ROUTER_PAYMENTREQUIRED_API_KEY)
 node --no-warnings --test test/swarm.test.mjs
 ```
 
@@ -497,8 +484,8 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 - `src/orchestrations.mjs` — Pure validation/public shaping for named Leads, worker modes, intervals, and schedules
 - `src/hooks.mjs` — Out-of-core `HookRegistry`, manifest validator, and built-in deterministic security & verification guardrails (including `x402-spend-guard`)
 - `src/x402.mjs` — Agent Wallet (`wallet.paymentrequired.com`) client, 2-step Passkey connect (`0600` secret), connected x402 / `treg.to` tool store, SSRF/cap guards, and daily USD spend ledger
-- `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`) + 3-tier health probe
-- `src/models.mjs` — Open-weights model catalog, role roster, and 3-tier failover (`llmgateway` -> `allmodels` -> `local-llama` with explicit warning banner)
+- `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`) + PaymentRequired Router health probe
+- `src/models.mjs` — Single-endpoint PaymentRequired Router catalog, fixed orchestrator roster, worker selection, and router-only failover
 - `src/prompts.mjs` & `config/APPEND_SYSTEM.md` — 486-byte V3 prompt floor, Verbatim Spec Rule, and per-role instructions
 - `src/supervisor.mjs` — Bounded `turn_limit` auto-resume supervisor (never retries auth/billing/policy errors)
 - `src/bus.mjs` — Zero-dependency `node:sqlite` FTS5 cross-agent message bus with broadcast ack isolation

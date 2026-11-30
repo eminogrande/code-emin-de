@@ -112,7 +112,12 @@ test("right sidebar shows active/recurring workers and archives finished one-sho
     { id: "cron-1", role: "cron", state: "running", createdAt: Date.now(), lastError: null },
   ];
   const status = {
-    lead: { provider: "allmodels", model: "moonshotai/kimi-k3.1-pro-abliterated", contextTokens: 42000, contextWindow: 1048576 },
+    lead: { provider: "paymentrequired", model: "k3.1-pro", contextTokens: 42000, contextWindow: 1048576 },
+    worker: { provider: "paymentrequired", model: "deepseek-v4.1-flash-abliterated" },
+    availableModels: [
+      { provider: "paymentrequired", modelId: "k3.1-pro", name: "Kimi K3.1 Pro", contextWindow: 1048576 },
+      { provider: "paymentrequired", modelId: "deepseek-v4.1-flash-abliterated", name: "DeepSeek V4.1 Flash Abliterated", contextWindow: 1048576 },
+    ],
     usage: { costUsd: 0.0412 },
   };
   const { w } = boot([], workers, status);
@@ -129,7 +134,8 @@ test("right sidebar shows active/recurring workers and archives finished one-sho
   assert.equal(archiveUl.children.length, 2);
   assert.match(archiveUl.textContent, /aborted: user stop/);
   const bar = w.document.getElementById("statusBar").textContent;
-  assert.match(bar, /kimi-k3\.1-pro-abliterated/);
+  assert.match(bar, /Kimi K3\.1 Pro · 1M · max/);
+  assert.match(bar, /DeepSeek V4\.1 Flash Abliterated/);
   assert.match(bar, /42k\/1\.05M/);
   assert.match(bar, /1 running \/ 2 total/);
   w.close();
@@ -201,7 +207,14 @@ test("pure status formatting helpers: free %, budget level, worker count, id tru
 });
 
 test("status bar marks low context amber/red and colours badge by worst worker state", async () => {
-  const lead = (tokens) => ({ lead: { model: "m".repeat(80), contextTokens: tokens, contextWindow: 1000 } });
+  const lead = (tokens) => ({
+    lead: { provider: "paymentrequired", model: "k3.1-pro", contextTokens: tokens, contextWindow: 1000 },
+    worker: { provider: "paymentrequired", model: "k3.1-pro" },
+    availableModels: [
+      { provider: "paymentrequired", modelId: "k3.1-pro", name: "Kimi K3.1 Pro", contextWindow: 1048576 },
+      { provider: "paymentrequired", modelId: "deepseek-v4.1-flash-abliterated", name: "DeepSeek V4.1 Flash", contextWindow: 1048576 },
+    ],
+  });
   let ctx = boot([], [], lead(950));
   await flush();
   let bar = ctx.w.document.getElementById("statusBar");
@@ -209,10 +222,10 @@ test("status bar marks low context amber/red and colours badge by worst worker s
   const ctxEl = bar.querySelector(".sb-ctx");
   assert.ok(ctxEl.classList.contains("bad"));
   assert.match(ctxEl.textContent, /5% frei/);
-  const sel = bar.querySelector(".sb-model");
+  const sel = bar.querySelector("select.sb-model");
   assert.equal(sel.tagName, "SELECT");
-  assert.ok(sel.options.length >= 4, "allowlisted model choices rendered");
-  assert.match(sel.value, /^llmgateway \S+$/, "value is provider + modelId");
+  assert.equal(sel.options.length, 2, "live router catalog choices rendered");
+  assert.match(sel.value, /^paymentrequired \S+$/, "value is provider + modelId");
   assert.ok(sel.hidden === false);
   ctx.w.close();
 

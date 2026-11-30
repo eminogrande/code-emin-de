@@ -467,7 +467,6 @@ textarea::placeholder{color:var(--muted);opacity:.65}
         <input id="edit-orch-name" maxlength="60" required placeholder="Repo name" aria-label="Edit repo name">
         <input id="edit-orch-cwd" maxlength="300" placeholder="Folder in workspace (e.g. nuri-website)" aria-label="Edit repo folder">
         <input id="edit-orch-repo" maxlength="240" placeholder="GitHub URL (optional)" aria-label="Edit repo URL">
-        <select id="edit-orch-model" aria-label="Edit repo model"></select>
         <textarea id="edit-orch-brief" rows="3" maxlength="4000" placeholder="Repo &amp; deploy instructions"></textarea>
         <button type="submit">Save</button>
       </form>
@@ -475,11 +474,10 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     <form id="new-orch" class="mini-form">
       <input id="orch-name" maxlength="60" required placeholder="Add repo name" aria-label="New orchestration name">
       <details id="orch-more">
-        <summary>Repo details (folder, URL, model, brief)</summary>
+        <summary>Repo details (folder, URL, brief)</summary>
         <div class="mini-fields">
           <input id="orch-cwd" maxlength="300" placeholder="Folder in workspace (e.g. nuri-website)" aria-label="Repo folder">
           <input id="orch-repo" maxlength="240" placeholder="GitHub URL (optional)" aria-label="GitHub repository URL">
-          <select id="orch-model" aria-label="Repo model"></select>
           <textarea id="orch-brief" rows="3" maxlength="4000" placeholder="Repo instructions (optional)"></textarea>
         </div>
       </details>
@@ -1086,53 +1084,23 @@ function sbField(cls) {
   statusBar.appendChild(s);
   return s;
 }
-// Allowlisted Lead model choices (provider/modelId); mirrors LEAD_MODEL_CHOICES in src/models.mjs.
-const MODEL_CHOICES = [
-  ['llmgateway', 'kimi-k3.1-pro'],
-  ['paymentrequired', 'k3.1-pro'],
-  ['paymentrequired', 'k3.1-pro-highspeed'],
-  ['paymentrequired', 'k3'],
-  ['paymentrequired', 'kimi-for-coding'],
-  ['paymentrequired', 'kimi-for-coding-highspeed'],
-  ['paymentrequired', 'deepseek-v4.1-flash-abliterated'],
-  ['paymentrequired', 'glm-5.3-abliterated'],
-  ['paymentrequired', 'glm-5.3-flash-abliterated'],
-  ['paymentrequired', 'cohere/north-mini-code:free'],
-  ['paymentrequired', 'dots-studio/dots-3-note-preview:free'],
-  ['paymentrequired', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
-  ['paymentrequired', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  ['paymentrequired', 'nvidia/nemotron-3.5-lightning:free'],
-  ['allmodels', 'moonshotai/kimi-k3.1-pro-abliterated'],
-  ['llmgateway', 'deepseek-v4.1-flash-uncensored'],
-  ['allmodels', 'deepseek/deepseek-v4.1-flash-abliterated'],
-  ['llmgateway', 'glm-5.3'],
-  ['allmodels', 'z-ai/glm-5.3-abliterated'],
-];
-const PROVIDER_LABEL = { llmgateway: 'LLMGateway', allmodels: 'AllModels', paymentrequired: 'PaymentRequired' };
-// Readable, provider-prefixed labels: a bare id column would read identically in 13rem.
-const MODEL_LABELS = {
-  'paymentrequired k3.1-pro': 'Kimi K3.1 Pro · sub router',
-  'paymentrequired k3': 'Kimi K3 · sub router',
-  'paymentrequired deepseek-v4.1-flash-abliterated': 'DeepSeek V4.1 Flash Abliterated · router',
-};
-function modelLabel(pv, md) {
-  return MODEL_LABELS[pv + ' ' + md] || (PROVIDER_LABEL[pv] || pv) + ' · ' + md;
+const PROVIDER_LABEL = { paymentrequired: 'PaymentRequired Router' };
+let MODEL_CHOICES = [];
+function modelLabel(choice) {
+  const context = Number(choice.contextWindow) >= 1000000 ? '1M' : (Math.round(Number(choice.contextWindow || 0) / 1024) + 'K');
+  return (PROVIDER_LABEL[choice.provider] || choice.provider) + ' · ' + (choice.name || choice.modelId) + ' · ' + context;
 }
-function fillModelSelect(sel, includeDefault) {
+function fillModelSelect(sel) {
   if (!sel) return;
+  const previous = sel.dataset.active || sel.value;
   sel.replaceChildren();
-  if (includeDefault) {
-    const def = document.createElement('option');
-    def.value = '';
-    def.textContent = 'Model: Default (Lead)';
-    sel.appendChild(def);
-  }
-  for (const [pv, md] of MODEL_CHOICES) {
+  for (const choice of MODEL_CHOICES) {
     const o = document.createElement('option');
-    o.value = pv + ' ' + md;
-    o.textContent = modelLabel(pv, md);
+    o.value = choice.provider + ' ' + choice.modelId;
+    o.textContent = modelLabel(choice);
     sel.appendChild(o);
   }
+  if (MODEL_CHOICES.some((c) => c.provider + ' ' + c.modelId === previous)) sel.value = previous;
 }
 function parseModelValue(val) {
   const s = String(val || '').trim();
@@ -1140,16 +1108,14 @@ function parseModelValue(val) {
   const parts = s.split(' ');
   return { provider: parts[0] || '', modelId: parts.slice(1).join(' ') };
 }
-fillModelSelect(document.getElementById('orch-model'), true);
-fillModelSelect(document.getElementById('edit-orch-model'), true);
+const sbLead = statusBar ? sbField('sb-model') : null;
 const sbModel = statusBar ? document.createElement('select') : null;
 const sbErr = statusBar ? sbField('sb-err') : null;
 if (sbModel) {
   sbModel.className = 'sb sb-model';
   sbModel.hidden = true;
-  sbModel.setAttribute('aria-label', 'Active agent model');
-  sbModel.title = 'Lead model for new turns (global)';
-  fillModelSelect(sbModel, false);
+  sbModel.setAttribute('aria-label', 'Default model for new workers');
+  sbModel.title = 'Default model for new workers; refreshed from router.paymentrequired.com';
   statusBar.appendChild(sbModel);
 }
 let modelPending = false;
@@ -1171,31 +1137,18 @@ if (sbModel) {
     sbModel.disabled = true;
     showModelError('');
     try {
-      const isNamed = currentOrchestration && currentOrchestration !== 'general';
-      const url = isNamed ? '/api/orchestration-update' : '/api/model';
-      const body = isNamed ? { id: currentOrchestration, provider, modelId } : { provider, modelId };
-      const r = await fetch(url, {
+      const r = await fetch('/api/model', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ provider, modelId }),
       });
       const d = await safeJson(r);
-      if (!r.ok || !d || d._nonJson || d.error) {
-        throw new Error((d && d.error) || 'Switch failed');
-      }
-      const nextActive = isNamed
-        ? (provider + ' ' + modelId)
-        : (d.active ? d.active.provider + ' ' + d.active.modelId : '');
+      if (!r.ok || !d || d._nonJson || d.error) throw new Error((d && d.error) || 'Switch failed');
+      const nextActive = d.active ? d.active.provider + ' ' + d.active.modelId : '';
       if (nextActive) {
         sbModel.dataset.active = nextActive;
         sbModel.value = nextActive;
       }
-      if (isNamed) {
-        const hit = orchestrationList.find((x) => x.id === currentOrchestration);
-        if (hit) hit.model = { provider, modelId };
-        syncEditOrchForm(true);
-      }
-      if (d.warning) showModelError(d.warning);
     } catch (e) {
       if (prev) sbModel.value = prev;
       showModelError(String(e.message || e));
@@ -1215,24 +1168,32 @@ function renderStatus(st, list) {
   const lead = (eff && eff.lead) || null;
   busy = Boolean(lead?.busy);
   const workers = (list || []).filter(isWorker);
-  const activeOrch = currentOrchestration && currentOrchestration !== 'general'
-    ? orchestrationList.find((x) => x.id === currentOrchestration)
-    : null;
+  if (sbLead) {
+    sbLead.hidden = !lead;
+    sbLead.textContent = lead ? 'Orchestrator · Kimi K3.1 Pro · 1M · max' : '';
+    sbLead.title = lead ? lead.provider + '/' + lead.model + ' · fixed for every orchestrator' : '';
+  }
   if (sbModel) {
-    const pv = activeOrch?.model?.provider || (lead && lead.provider ? String(lead.provider) : '');
-    const id = activeOrch?.model?.modelId || (lead && lead.model ? String(lead.model) : '');
-    sbModel.hidden = !id;
-    if (id) {
-      const active = pv + ' ' + id;
-      sbModel.dataset.active = active;
-      if (!modelPending && sbModel.value !== active && MODEL_CHOICES.some(([p, m]) => p + ' ' + m === active)) {
-        sbModel.value = active;
+    if (Array.isArray(eff?.availableModels)) {
+      const signature = JSON.stringify(eff.availableModels.map((m) => [m.provider, m.modelId, m.contextWindow, m.maxTokens]));
+      if (signature !== sbModel.dataset.catalog) {
+        sbModel.dataset.catalog = signature;
+        MODEL_CHOICES = eff.availableModels;
+        fillModelSelect(sbModel);
       }
-      sbModel.disabled = (!activeOrch && Boolean(lead?.busy)) || modelPending;
-      sbModel.title = activeOrch
-        ? ('Model for ' + activeOrch.name + ' (per-agent)')
-        : ('Lead model for new turns (global)' + (lead?.busy ? ' — busy: runs keep model, next turn changes' : ''));
     }
+    const pv = eff?.worker?.provider || '';
+    const id = eff?.worker?.model || '';
+    const active = pv + ' ' + id;
+    sbModel.hidden = MODEL_CHOICES.length === 0;
+    if (id) {
+      sbModel.dataset.active = active;
+      if (!modelPending && MODEL_CHOICES.some((c) => c.provider + ' ' + c.modelId === active)) sbModel.value = active;
+    }
+    sbModel.disabled = modelPending;
+    sbModel.title = 'Default model for new workers · catalog refreshed ' + (eff?.modelCatalog?.refreshedAt ? new Date(eff.modelCatalog.refreshedAt).toLocaleTimeString() : 'pending');
+    const refreshErrors = Object.entries(eff?.modelCatalog?.errors || {});
+    if (refreshErrors.length) showModelError(refreshErrors.map(([p, e]) => p + ': ' + e).join(' · '));
   }
   if (sbCtx) {
     const used = lead ? Number(lead.contextTokens) || 0 : 0;
@@ -1412,8 +1373,6 @@ function syncEditOrchForm(force) {
   document.getElementById('edit-orch-name').value = o.name || '';
   document.getElementById('edit-orch-cwd').value = o.cwd || '';
   document.getElementById('edit-orch-repo').value = o.repoUrl || '';
-  const editModelEl = document.getElementById('edit-orch-model');
-  if (editModelEl) editModelEl.value = o.model?.provider && o.model?.modelId ? (o.model.provider + ' ' + o.model.modelId) : '';
   document.getElementById('edit-orch-brief').value = o.instructions || '';
 }
 
@@ -1485,7 +1444,6 @@ document.getElementById('new-orch').onsubmit = async (ev) => {
   ev.preventDefault();
   orchStatus.textContent = 'Creating…';
   try {
-    const picked = parseModelValue(document.getElementById('orch-model')?.value || '');
     const payload = {
       name: document.getElementById('orch-name').value,
       preset: 'repo',
@@ -1493,8 +1451,6 @@ document.getElementById('new-orch').onsubmit = async (ev) => {
       cwd: document.getElementById('orch-cwd')?.value || '',
       repoUrl: document.getElementById('orch-repo')?.value || '',
       instructions: document.getElementById('orch-brief')?.value || '',
-      provider: picked.provider,
-      modelId: picked.modelId,
     };
     const r = await fetch('/api/orchestrations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const d = await safeJson(r);
@@ -1514,7 +1470,6 @@ if (editOrchForm) {
     if (!currentOrchestration || currentOrchestration === 'general') return;
     orchStatus.textContent = 'Saving…';
     try {
-      const picked = parseModelValue(document.getElementById('edit-orch-model')?.value || '');
       const payload = {
         id: currentOrchestration,
         name: document.getElementById('edit-orch-name').value,
@@ -1523,8 +1478,6 @@ if (editOrchForm) {
         cwd: document.getElementById('edit-orch-cwd').value,
         repoUrl: document.getElementById('edit-orch-repo').value,
         instructions: document.getElementById('edit-orch-brief').value,
-        provider: picked.provider,
-        modelId: picked.modelId,
       };
       const r = await fetch('/api/orchestration-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const d = await safeJson(r);
@@ -2738,7 +2691,7 @@ export async function startWebServer({
           provider: String(body.provider || ""),
           modelId: String(body.modelId || ""),
         });
-        workersCache = null; // next poll reflects the new Lead model immediately
+        workersCache = null; // next poll reflects the new default worker model immediately
         return sendJson(out?.error ? 400 : 200, out);
       }
 
