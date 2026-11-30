@@ -337,3 +337,132 @@ test("accepted send still clears the deck when reply rendering throws", async ()
     await t.close();
   }
 });
+
+// The server only answers /api/chat once the model run finished, so the deck must be
+// emptied the moment the request goes out — not when the response lands. Production
+// screenshots showed the thumbnail + "1 image attached" sitting there for the whole
+// model turn because cleanup was chained behind `await fetch`.
+// One send per test: drive send() directly (a real Enter can fire the submit handler
+// more than once in jsdom and would confuse the in-flight assertions).
+function sendOnce(t, text = "look at this") {
+  t.w.document.getElementById("q").value = text;
+  const p = t.w.eval("send(false)").catch((e) => e);
+  const dispatched = (async () => {
+    for (let i = 0; i < 100 && !t.seen.some((s) => s.path === "/chat"); i++) await flush(10);
+  })();
+  return { p, dispatched };
+}
+async function sendAndSettle(t, text) {
+  const { p, dispatched } = sendOnce(t, text);
+  await dispatched;
+  await p;
+}
+
+test("composer deck, count text and object URL are gone while the model is still working", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const t = await bootPage(async () => { await held; return { ok: true, text: "done" }; });
+  try {
+    paste(t.w, [new t.w.File([png(2, 2)], "Screenshot.png", { type: "image/png" })]);
+    await flush(150);
+    assert.match(t.w.document.getElementById("attach-status").textContent, /1 image attached/);
+
+    const { p, dispatched } = sendOnce(t);
+    await dispatched;
+    assert.ok(t.seen.some((s) => s.path === "/chat"), "chat request was dispatched");
+    // Reply still in flight — the deck and its count must already be gone. The object
+    // URL stays alive until the outcome lands, so a failure can restore it.
+    assert.equal(t.w.chatImages.count(), 0, "pending deck empty while the model works");
+    assert.equal(deck(t).hidden, true, "deck hidden while the model works");
+    assert.equal(deck(t).querySelectorAll("figure").length, 0, "no thumbnail left in the composer");
+    assert.equal(t.w.document.getElementById("attach-status").textContent, "", "count text gone");
+    assert.equal(t.revoked.length, 0, "URL still alive for a possible restore");
+    assert.ok(t.w.document.querySelectorAll("#log .himages img").length >= 1, "sent history thumbnail intact");
+
+    release();
+    await p;
+    composerEmpty(t);
+    assert.equal(t.revoked.length, 1, "revoked exactly once");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    release();
+    await t.close();
+  }
+});
+
+test("failed dispatch restores the exact attachment and the deck survives a retry", async () => {
+  let fail = true;
+  const t = await bootPage(() => (fail ? { error: "model rejected image" } : { ok: true, text: "done" }));
+  try {
+    paste(t.w, [new t.w.File([png(2, 2)], "Screenshot.png", { type: "image/png" })]);
+    await flush(150);
+    await sendAndSettle(t);
+    await flush(100);
+    assert.equal(t.w.chatImages.count(), 1, "attachment restored");
+    assert.equal(deck(t).hidden, false, "deck visible again");
+    assert.equal(deck(t).querySelector("img").getAttribute("src"), "blob:Screenshot.png", "same object URL");
+    assert.match(t.w.document.getElementById("attach-status").textContent, /1 image attached/);
+    assert.equal(t.revoked.length, 0, "URL kept alive for the retry");
+
+    // Retry re-sends the very same bytes, then the deck clears for good.
+    fail = false;
+    await sendAndSettle(t, "again");
+    const chats = t.seen.filter((s) => s.path === "/chat");
+    assert.equal(chats.length, 2);
+    assert.deepEqual(Buffer.from(chats[1].body.images[0].data, "base64"), png(2, 2));
+    composerEmpty(t);
+    assert.equal(t.revoked.length, 1);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("thrown fetch restores the attachment instead of losing it", async () => {
+  const t = await bootPage();
+  try {
+    const inner = t.w.fetch;
+    t.w.fetch = (u, o) => {
+      if (String(u).startsWith("/api/chat")) return Promise.reject(new Error("network down"));
+      return inner(u, o);
+    };
+    paste(t.w, [new t.w.File([png(2, 2)], "Screenshot.png", { type: "image/png" })]);
+    await flush(150);
+    await sendOnce(t).p; // fetch rejects, so the daemon never sees /api/chat
+    await flush(100);
+    assert.equal(t.w.chatImages.count(), 1, "deck preserved after a network throw");
+    assert.equal(t.revoked.length, 0);
+    assert.ok(t.w.document.querySelectorAll("#log .himages img").length >= 1);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("attachments pasted while a send is in flight are not detached by it", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const t = await bootPage(async () => { await held; return { ok: true, text: "done" }; });
+  try {
+    paste(t.w, [new t.w.File([png(2, 2)], "Screenshot.png", { type: "image/png" })]);
+    await flush(150);
+    const { p, dispatched } = sendOnce(t);
+    await dispatched;
+    assert.ok(t.seen.some((s) => s.path === "/chat"), "chat request was dispatched");
+    assert.equal(t.w.chatImages.count(), 0);
+    paste(t.w, [new t.w.File([png(3, 3)], "Second.png", { type: "image/png" })]);
+    await flush(120);
+    assert.equal(t.w.chatImages.count(), 1, "new paste stays in the composer");
+    release();
+    await p;
+    await flush(120);
+    assert.equal(t.w.chatImages.count(), 1, "in-flight send does not eat the new paste");
+    assert.equal(deck(t).querySelector("img").getAttribute("src"), "blob:Second.png");
+    assert.equal(t.revoked.length, 1);
+    assert.equal(t.revoked[0], "blob:Screenshot.png");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    release();
+    await t.close();
+  }
+});

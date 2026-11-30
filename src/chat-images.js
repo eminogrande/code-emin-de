@@ -251,11 +251,32 @@
     render();
   }
 
-  // Snapshot for one send; deck survives until clear() on success.
+  // Snapshot for one send (entries still live in the deck until detach()).
   function take() {
     return pending.map(function (p) {
       return { kind: p.kind, name: p.name, mimeType: p.mimeType || p.file.type, file: p.file };
     });
+  }
+
+  // Hand the first n pending attachments to the send in flight: the deck clears NOW
+  // (model may run for a while) but object URLs stay alive for restore().
+  function detach(n) {
+    var k = Math.min(Math.max(0, n | 0), pending.length);
+    var out = pending.splice(0, k);
+    render();
+    return out;
+  }
+
+  // Failure: put the exact attachments back, ahead of anything pasted meanwhile.
+  function restore(entries) {
+    if (!entries || !entries.length) return;
+    pending = entries.concat(pending);
+    render();
+  }
+
+  // Success: drop detached entries and revoke their object URLs for good.
+  function discard(entries) {
+    (entries || []).forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); });
   }
 
   // Decode real bytes in the browser: rejects corrupt files, applies EXIF rotation,
@@ -381,6 +402,9 @@
     toDataUrls: toDataUrls,
     toTextBlocks: toTextBlocks,
     clear: clear,
+    detach: detach,
+    restore: restore,
+    discard: discard,
     renderHistory: renderHistory,
     count: function () { return pending.length; },
     note: note,

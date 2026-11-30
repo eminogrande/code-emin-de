@@ -2185,13 +2185,26 @@ async function send(steer = false) {
   }
   const pending = addHtml('a', '', '…');
   schedulePoll(BUSY_POLL_MS);
+  // Payload encoding is done: hand the deck to the request in flight so no stale
+  // thumbnails or "N attached" count sit in the composer while the model works (the
+  // server answers only when the run finishes). Object URLs stay alive until the
+  // response decides — success revokes them, failure puts the exact attachments back.
+  const canDetach = !!window.chatImages && typeof window.chatImages.detach === 'function';
+  const detached = canDetach && imgs.length ? window.chatImages.detach(imgs.length) : [];
+  let decided = false;
+  const keepAttachments = (failed) => {
+    if (decided || !detached.length) return;
+    decided = true;
+    if (failed) window.chatImages.restore(detached);
+    else window.chatImages.discard(detached);
+  };
   try {
     const r = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, steer, requestId, targetWorkerId: target, images: payloadImages })
     });
-    if (r.status === 401) { location.reload(); return; }
+    if (r.status === 401) { keepAttachments(false); location.reload(); return; }
     const d = await safeJson(r);
     const anchorNodes = log.querySelectorAll('[data-id]');
     const anchorId = anchorNodes.length ? (anchorNodes[anchorNodes.length - 1].dataset.id || '') : '';
@@ -2202,17 +2215,10 @@ async function send(steer = false) {
         if (local) { n.dataset.local = '1'; n.dataset.anchorId = anchorId; }
       }
     };
-    // Single accepted-send cleanup: every accepted path (text/html/images/reload/pending)
-    // clears the composer deck exactly once and revokes its object URLs. Error paths keep
-    // the attachments so the user can retry. Runs before rendering so a render throw
-    // cannot leave stale thumbnails behind. History thumbnails are unaffected.
-    let deckCleared = false;
-    const acceptSend = () => {
-      if (deckCleared || !imgs.length) return;
-      deckCleared = true;
-      window.chatImages.clear();
-    };
-    if (r.ok && !(d && d.error)) acceptSend();
+    // Accepted means: 2xx without d.error (a 2xx non-JSON body still means the backend
+    // took it). Everything else (413, d.error, 502/503/504 reload, fetch throw) keeps
+    // the attachments for a retry.
+    keepAttachments(!(r.ok && !(d && d.error)));
     let waitForBackend = false;
     if (r.status === 413) {
       markSettled(true);
@@ -2250,6 +2256,7 @@ async function send(steer = false) {
       }
     }
   } catch (e) {
+    keepAttachments(true);
     pending.textContent = 'Swarm reconnecting — syncing reply…';
     setTimeout(() => { syncHistory().catch(() => {}); }, 2000);
   } finally {

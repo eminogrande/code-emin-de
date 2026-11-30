@@ -211,3 +211,42 @@ test("PNG output over 4MB falls back to JPEG, then refuses", async () => {
   paste(w2, [fileOf("heavy2.png", "image/png")]);
   await assert.rejects(() => w2.chatImages.toDataUrls(w2.chatImages.take()), /reduce the screenshot/);
 });
+
+test("detach() empties the deck but keeps object URLs until discard()", () => {
+  const { w, deck, status } = boot();
+  const revoked = [];
+  w.URL.revokeObjectURL = (u) => revoked.push(u);
+  w.document.body.focus();
+  paste(w, [png("a.png")]);
+  const snap = w.chatImages.detach(1);
+  assert.equal(snap.length, 1);
+  assert.equal(w.chatImages.count(), 0, "detached from the deck");
+  assert.equal(deck.hidden, true);
+  assert.equal(status.textContent, "");
+  assert.deepEqual(revoked, [], "not revoked before the outcome is known");
+  w.chatImages.discard(snap);
+  assert.deepEqual(revoked, ["blob:a.png"]);
+});
+
+test("restore() puts the exact detached attachment back, ahead of later pastes", () => {
+  const { w, deck, status } = boot();
+  w.document.body.focus();
+  paste(w, [png("a.png")]);
+  const snap = w.chatImages.detach(1);
+  paste(w, [png("b.png")]);
+  w.chatImages.restore(snap);
+  assert.equal(w.chatImages.count(), 2);
+  const srcs = Array.from(deck.querySelectorAll("img"), (img) => img.getAttribute("src"));
+  assert.deepEqual(srcs, ["blob:a.png", "blob:b.png"]);
+  assert.match(status.textContent, /2 images attached/);
+});
+
+test("detach(n) only takes the first n and leaves later pastes in place", () => {
+  const { w, deck } = boot();
+  paste(w, [png("a.png")]);
+  const snap = w.chatImages.detach(1);
+  paste(w, [png("b.png")]);
+  assert.deepEqual(Array.from(snap, (p) => p.name), ["a.png"]);
+  assert.equal(w.chatImages.count(), 1);
+  assert.equal(deck.querySelector("img").getAttribute("src"), "blob:b.png");
+});
