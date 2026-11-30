@@ -25,8 +25,12 @@ One-shot workers run immediately and remain manually triggerable. Recurring work
 then `sleepUntil` the next interval. The harness—not a JavaScript `setInterval`—owns recovery after restart.
 Busy workers record `skipped_overlap`; paused workers retain their durable task but receive no submissions.
 This avoids token-burning infinite loops and unbounded queued submissions. Creation is capped at 50 named
-orchestrations and 25 workers per orchestration. Role/mode/interval/goal validation is model-free in
-`src/orchestrations.mjs`; authenticated web routes proxy to the existing `0600` Unix socket.
+orchestrations as an organizational boundary, but workers have no software count cap. Finished workers remain
+archived history and never block creation; practical concurrency is bounded by VPS memory, provider quotas, and
+spend. While General is busy, a normal non-steering Lead prompt atomically creates an independent parallel-inbox
+worker and routes its result back to General. Ctrl/Cmd+S explicitly steers the active turn instead.
+Role/mode/interval/goal validation is model-free in `src/orchestrations.mjs`; authenticated web routes proxy to the
+existing `0600` Unix socket.
 Watchers distinguish the latest poll (`lastAction`, including `idle_empty`) from the last real event outcome
 (`lastEventAction`), so an empty follow-up tick cannot erase successful triage evidence. Worker shell commands and the
 hard test gate clear inherited `NODE_TEST_CONTEXT`, ensuring nested `node --test` invocations execute rather than skip.

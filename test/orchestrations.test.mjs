@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
-import { openSwarmDaemon } from "../src/daemon.mjs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { openSwarmDaemon, SwarmDoc } from "../src/daemon.mjs";
 import { createBuiltinGuardHooks, HookRegistry } from "../src/hooks.mjs";
 import { classifyUserPrompt } from "../src/triage.mjs";
 import {
@@ -110,6 +111,14 @@ test("named Lead + one-shot/recurring workers persist across real daemon restart
     assert.deepEqual((await daemon.listOrchestrations()).map((o) => o.id), ["general"]);
     const orch = await daemon.createOrchestration("Infrastructure");
     assert.ok(orch.conversationId > 1);
+    // Historical workers are archival records, never a creation quota.
+    await daemon.harness.commit(async (tx) => {
+      const doc = await tx.doc(SwarmDoc);
+      for (let i = 0; i < 35; i++) {
+        const workerId = `archived-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: orch.id, name: workerId, role: "coder", mode: "once", enabled: false, createdAt: i };
+      }
+    }, BACKGROUND_CONTEXT);
     const once = await daemon.createOrchestrationWorker(orch.id, {
       name: "Release", role: "coder", goal: "Prepare release", mode: "once",
     });
@@ -128,7 +137,8 @@ test("named Lead + one-shot/recurring workers persist across real daemon restart
     assert.equal(sessions[1].name, "Infrastructure");
     assert.equal(sessions[1].conversationId, orch.conversationId);
     const workers = (await daemon.listWorkers()).filter((w) => w.orchestrationId === orch.id);
-    assert.equal(workers.length, 2);
+    assert.equal(workers.length, 37, "35 archived records plus both new workers survive restart");
+    assert.equal(workers.filter((w) => w.id.startsWith("archived-")).length, 35);
     assert.equal(workers.find((w) => w.id === once.id).mode, "once");
     const persisted = workers.find((w) => w.id === recurring.id);
     assert.equal(persisted.mode, "recurring");

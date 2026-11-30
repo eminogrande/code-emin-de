@@ -75,9 +75,11 @@ test("inline Solarized base and layout remain intact", () => {
 
 test("orchestration, chat, clipboard image and drawer contracts survive", () => {
   const d = doc();
-  for (const id of ["log", "q", "statusBar", "agents", "targets", "leftCol", "rightCol", "backdrop", "tLeft", "tRight", "agentsEmpty", "archive", "pending-images", "new-orch", "worker-form-status"]) {
+  for (const id of ["log", "q", "statusBar", "agents", "targets", "leftCol", "rightCol", "backdrop", "tLeft", "tRight", "agentsEmpty", "archive", "pending-images", "new-orch", "worker-form-status", "composer-hint"]) {
     assert.ok(d.getElementById(id), "missing #" + id);
   }
+  assert.match(d.getElementById("composer-hint").textContent, /Busy General = parallel task/);
+  assert.match(d.getElementById("composer-hint").textContent, /Ctrl\/Cmd\+S = steer current turn/);
   assert.equal(d.getElementById("attach-btn"), null, "clipboard composer has no image-picker button");
   assert.equal(d.getElementById("attach-input"), null, "clipboard composer has no file-picker input");
   for (const removed of ["orch-preset", "edit-orch-preset", "orch-group", "edit-orch-group", "worker-role", "sessionSkills", "new-worker", "worker-skills", "toggle-worker-form"]) {

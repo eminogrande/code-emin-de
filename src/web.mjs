@@ -519,6 +519,7 @@ textarea::placeholder{color:var(--muted);opacity:.65}
     <div id="composer-row">
       <textarea id="q" rows="1" placeholder="Message… (paste or drop images & files)" autofocus></textarea>
     </div>
+    <p id="composer-hint" class="empty">Enter = new request · Busy General = parallel task · Ctrl/Cmd+S = steer current turn</p>
     <p id="attach-status" aria-live="polite"></p>
   </form>
 </main>

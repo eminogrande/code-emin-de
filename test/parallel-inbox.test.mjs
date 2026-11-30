@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
-import { openSwarmDaemon } from "../src/daemon.mjs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { openSwarmDaemon, SwarmDoc } from "../src/daemon.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(fn, timeout = 5000) {
@@ -52,6 +53,14 @@ test("busy Lead prompts run concurrently and results route to the requester once
   });
   try {
     daemon = await openSwarmDaemon(rt);
+    // Reproduce production: 35 archived jobs must not block a new busy-chat task.
+    await daemon.harness.commit(async (tx) => {
+      const doc = await tx.doc(SwarmDoc);
+      for (let i = 0; i < 35; i++) {
+        const workerId = `archived-${i}`;
+        doc.workers[workerId] = { workerId, orchestrationId: "general", name: workerId, role: "coder", mode: "once", enabled: false, parallelStatus: "done", createdAt: i };
+      }
+    }, BACKGROUND_CONTEXT);
     const initial = await daemon.chat("first", { wait: false });
     const started = await daemon.chat("second", { wait: false, requestId: "req-second" });
     assert.equal(started.route, "parallel_inbox");

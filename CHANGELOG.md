@@ -7,6 +7,11 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 unlimited workers + usable busy General)
+
+- **Removed the historical 25-worker cap (`src/daemon.mjs`, `test/parallel-inbox.test.mjs`, `test/orchestrations.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`):** both manual worker creation and busy-General parallel-inbox creation counted every durable worker, including archived history. Neither path now applies a worker-count quota; finished history remains intact and cannot block new work. Regression coverage seeds 35 archived workers, then proves named one-shot/recurring creation and a second prompt during an active General turn both succeed.
+- **Made the working orchestration workflow visible (`src/web.mjs`, `test/ui-theme.test.mjs`, `README.md`):** the composer now explains that Enter submits a new request, a busy General turns it into an independent background task whose result returns to the same conversation, and Ctrl/Cmd+S steers the active turn. Documentation recommends General for related/small tasks and separate named orchestrators for independent repositories or long-running objectives. Practical concurrency remains bounded by VPS memory, provider quotas, and spend.
+
 ### Features & Fixes (2026-11-30 chat-centric UI)
 
 - **Chat-centric orchestration UI (`src/web.mjs`, `test/skills-ui.test.mjs`, `test/chat-client.test.mjs`, `test/ui-theme.test.mjs`, `README.md`):**

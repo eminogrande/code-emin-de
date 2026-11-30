@@ -836,8 +836,6 @@ export async function openSwarmDaemon({
       if (!orch) throw new Error(`Unknown orchestration: ${orchestrationId}`);
       if (orch.cwd) targetCwd = orch.cwd;
     }
-    const workers = await listWorkersSnapshot();
-    if (workers.filter((w) => w.orchestrationId === orchestrationId).length >= 25) throw new Error("Worker limit reached (25 per orchestration)");
     const workerId = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const mRef = roleModels[args.role] || roleModels.coder;
     const requireVerified = args.role === "coder";
@@ -2042,10 +2040,6 @@ export async function openSwarmDaemon({
             const prior = snap.parallelRequests[requestId];
             const w = snap.workers?.[prior.workerId];
             return { route: "parallel_inbox", status: w?.parallelStatus || "running", text: w?.parallelAnswer || "Started in parallel.", ...prior };
-          }
-          const workers = await listWorkersSnapshot();
-          if (workers.filter((w) => w.orchestrationId === DEFAULT_ORCHESTRATION_ID).length >= 25) {
-            throw new Error("Worker limit reached (25 per orchestration)");
           }
           const workerId = `w-inbox-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
           let convId;

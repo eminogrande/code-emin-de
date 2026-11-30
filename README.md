@@ -330,15 +330,18 @@ Each named orchestration is a durable **Agent-Orchestrator** with a preset (`rep
 Preset guardrails are deterministic (`src/hooks.mjs`): `security` is strictly read-only, `marketing` is draft-only (blocks email/X/LinkedIn/TikTok publish APIs), and `repo`/`ops` orchestrators may run non-force `git push` to trigger GitHub Actions while `swarm-ctl` self-deploy stays exclusive to `General`.
 Agents discover and delegate across domains via `list_agents` and `ask_agent`. The Solarized left sidebar (`Repos`) lists each Git repo directly with its live Git branch and state (`code-emin-de`, `nuri-website`, `router-paymentrequired-com`).
 
-**Chat-centric orchestration:** worker and job creation lives in the main chat — the Lead's `spawn_worker` and the daemon orchestration-worker tools create one-shot workers and recurring jobs from a normal message, so there is no creation form in the UI. The right sidebar (`Active Jobs`) is a pure read/manage view of that repo's running workers, recurring jobs (with per-card skill badges + inline picker) and the archived drawer. Skills are selected exclusively via the left `Skills` panel checkboxes; there is no chip bar above the composer.
+**Chat-centric orchestration:** worker and job creation lives in the main chat — the Lead's `spawn_worker` and the daemon orchestration-worker tools create one-shot workers and recurring jobs from a normal message, so there is no creation form in the UI. **Normal Enter while General is busy starts an independent background task and returns its result to the same chat; Ctrl/Cmd+S steers the active turn instead.** There is no software worker-count cap, and archived or finished workers never block new tasks. Practical concurrency is bounded only by VPS memory, provider quotas, and spend. The right sidebar (`Active Jobs`) is a pure read/manage view of that repo's running workers, recurring jobs (with per-card skill badges + inline picker) and the archived drawer. Skills are selected exclusively via the left `Skills` panel checkboxes; there is no chip bar above the composer.
+
+**Recommended workflow:** use General as the dispatcher and main control chat, with background workers for related or small independent tasks. Use a separate named orchestrator for each independent repo or long-running objective that needs its own durable context, working directory, and worker history. Do not create a new session for every tiny task, and do not force every project through one always-busy mega-orchestrator.
 
 - **One task:** a persistent worker conversation runs immediately and remains available for `Run now`.
 - **Recurring:** durable `swarm.forever_work` uses `sleepUntil`: **zero model tokens while sleeping**,
   restart recovery, and the same worker conversation on every run.
 - **Safety:** intervals are 10 seconds–31 days, busy ticks are skipped instead of queued, pause/resume
   is durable, roles are allowlisted, and private goals never appear in sidebar JSON.
-- **Limits:** 50 named orchestrations and 25 workers per orchestration bound accidental fanout. Workers
-  spawned by an orchestration Lead inherit its ownership automatically.
+- **Limits:** 50 named orchestrations provide an organizational boundary. Workers have no software count cap;
+  archived history never blocks creation, and practical concurrency is bounded by VPS memory, provider quotas,
+  and spend. Workers spawned by an orchestration Lead inherit its ownership automatically.
 
 “Permanent” means durable identity, history, ownership, and schedule—not an infinite generation loop.
 Each recurring run is bounded and returns, keeping cost and concurrency explicit.
@@ -373,7 +376,7 @@ The chat uses only its native Solarized layout and controls. No external compone
 stylesheet, framework, or credit link is loaded. Code blocks have a small local **Copy / Copied**
 button implemented in `src/markdown.mjs`, `src/chat-client.js`, and inline CSS in `src/web.mjs`.
 - **Single-line `#statusBar`:** renders the Lead model selector, context free %, and active worker count on one single line (`flex-wrap: nowrap; white-space: nowrap; overflow-x: auto`).
-- **Automatic archiving of finished one-shot workers:** only currently running workers (`state === 'running'`) and permanent recurring workers (`mode === 'recurring'`) remain in the active `#agents` list and status bar total (`isActiveWorker`). Finished or stopped one-shot workers (`mode !== 'recurring'`) automatically move into the collapsible `<details id="archived"><summary>Archived workers (N)</summary><ul id="archive"></ul></details>` drawer so old completed tasks never clutter the active count.
+- **Automatic archiving of finished one-shot workers:** only currently running workers (`state === 'running'`) and permanent recurring workers (`mode === 'recurring'`) remain in the active `#agents` list and status bar total (`isActiveWorker`). Finished or stopped one-shot workers (`mode !== 'recurring'`) automatically move into the collapsible `<details id="archived"><summary>Archived workers (N)</summary><ul id="archive"></ul></details>` drawer so old completed tasks never clutter the active count or block new worker creation.
 - **Optimistic bubble reconciliation & Live CoT:** Optimistic `.pending` chat bubbles reconcile deterministically against `/api/history` as soon as `/api/chat` settles so sent user messages and ephemeral slash-command outputs never stay pinned below newer transcript entries. Collapsible Chain-of-Thought (`<details class="cot">` in `#log` and `<details class="wcot">` on agent cards in `#agents`) streams live reasoning (`thinking`) and active tool executions from `LiveDoc` at 1-second busy-poll intervals while defaulting to collapsed on completed turns and preserving manual open/close toggle state across polls.
 Tests: `test/ui-theme.test.mjs`, `test/markdown.test.mjs`, `test/chat-client.test.mjs`, and browser E2E coverage.
 
