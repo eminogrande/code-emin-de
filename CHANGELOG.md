@@ -7,6 +7,10 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30)
+
+- **Removed suspended Google Antigravity models (`src/models.mjs`, `src/web.mjs`, `test/lead-model.test.mjs`, `test/models-failover.test.mjs`, `README.md`):** Removed all nine Gemini IDs plus Antigravity-hosted Claude Opus/Sonnet and GPT-OSS from the PaymentRequired registry, Lead dropdown, per-agent allowlist, and subscription failover. The remaining subscription failover uses DeepSeek before the existing LLMGateway, AllModels, and local-llama tiers. Regression coverage rejects every retired ID and verifies the remaining failover path.
+
 ### Features & Fixes (2026-11-29)
 
 - **Wallet BTC + USDC balance display, `slop.paymentrequired.com` preset & configurable Passkey enroll TTL (`src/web.mjs`, `src/x402.mjs`, `test/x402.test.mjs`, `test/x402-ui.test.mjs`, `README.md`):**

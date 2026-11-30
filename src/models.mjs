@@ -39,16 +39,6 @@ export const ROUTER_PAYMENTREQUIRED_MODELS = [
   routerModel("kimi-for-coding", "Kimi for Coding · free router"),
   routerModel("kimi-for-coding-highspeed", "Kimi for Coding Highspeed · free router", { contextWindow: 262144 }),
   routerModel("deepseek-v4.1-flash-abliterated", "DeepSeek V4.1 Flash Abliterated · free router"),
-  routerModel("gemini-4-neon-xhigh", "Gemini 4 Neon XHigh · free router", { image: true }),
-  routerModel("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen XHigh · free router", { image: true }),
-  routerModel("gemini-4-argon-high", "Gemini 4 Argon High · free router", { image: true }),
-  routerModel("gemini-3.8-flash-high", "Gemini 3.8 Flash High · free router", { image: true }),
-  routerModel("gemini-3.8-flash-tiered", "Gemini 3.8 Flash Tiered · free router", { image: true }),
-  routerModel("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite · free router", { image: true, reasoning: false }),
-  routerModel("gemini-3-flash", "Gemini 3 Flash · free router", { image: true }),
-  routerModel("claude-opus-5-5-high", "Claude Opus 5.5 High · free router", { image: true }),
-  routerModel("claude-sonnet-5-5-high", "Claude Sonnet 5.5 High · free router", { image: true }),
-  routerModel("gpt-oss-120b-medium", "GPT-OSS 120B Medium · free router", { contextWindow: 131072, maxTokens: 32768 }),
   routerModel("glm-5.3-abliterated", "GLM-5.3 Abliterated · free router"),
   routerModel("glm-5.3-flash-abliterated", "GLM-5.3 Flash Abliterated · free router"),
   routerModel("cohere/north-mini-code:free", "Cohere North Mini Code · free", { contextWindow: 262144, reasoning: false }),
@@ -157,10 +147,6 @@ export const ROLE_THINKING = {
 };
 
 export const PAYMENTREQUIRED_SUB_FALLBACK_ORDER = Object.freeze([
-  "gemini-4-neon-xhigh",
-  "claude-opus-5-5-high",
-  "gemini-4-argon-high",
-  "claude-sonnet-5-5-high",
   "deepseek-v4.1-flash-abliterated",
 ]);
 

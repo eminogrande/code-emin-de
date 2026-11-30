@@ -258,7 +258,7 @@ const daemon = await openSwarmDaemon({
 
 ## 7. Open-Weights Role Roster & Hard Invariants
 
-Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`, all overrideable via env vars). Orchestrators/planners/reviewers default to **`thinkingLevel: "max"`**, while `coder` workers, recurring jobs, watchers, support, and `/btw` default to **`"low"`** for fast execution. Setting `PAYMENTREQUIRED_FAILOVER=1` enables per-model cooldown failover across remaining live subscription/router buckets (`gemini-4-neon-xhigh` → `claude-opus-5-5-high` → `gemini-4-argon-high` → `claude-sonnet-5-5-high` → `deepseek-v4.1-flash-abliterated`) before falling back to cheap `llmgateway/deepseek-v4.1-flash-uncensored` → `allmodels` (DeepSeek abliterated) → Tier-3 `local-llama`:
+Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`, all overrideable via env vars). Orchestrators/planners/reviewers default to **`thinkingLevel: "max"`**, while `coder` workers, recurring jobs, watchers, support, and `/btw` default to **`"low"`** for fast execution. Setting `PAYMENTREQUIRED_FAILOVER=1` enables per-model cooldown failover across remaining live subscription/router buckets (`deepseek-v4.1-flash-abliterated`) before falling back to cheap `llmgateway/deepseek-v4.1-flash-uncensored` → `allmodels` (DeepSeek abliterated) → Tier-3 `local-llama`:
 
 | Role | Default Open-Weights Model | Tools & Invariant |
 | :--- | :--- | :--- |
@@ -304,12 +304,10 @@ npm install
 ### Free / Subscription Router Lead Models (`paymentrequired`)
 
 The internal router is a built-in provider (`PaymentRequired Free`) at
-`https://router.paymentrequired.com/v1/internal` (OpenAI-compatible), backing Kimi and Gemini subscription
-models plus free models — `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `kimi-for-coding`,
-`kimi-for-coding-highspeed`, `deepseek-v4.1-flash-abliterated`, `gemini-4-neon-xhigh`,
-`gemini-4-hydrogen-xhigh`, `gemini-4-argon-high`, `gemini-3.8-flash-high`, `gemini-3.8-flash-tiered`,
-`gemini-3.5-flash-lite`, `gemini-3-flash`, `claude-opus-5-5-high`, `claude-sonnet-5-5-high`,
-`gpt-oss-120b-medium`, `glm-5.3-abliterated`, `glm-5.3-flash-abliterated`,
+`https://router.paymentrequired.com/v1/internal` (OpenAI-compatible), backing Kimi and open-weights models.
+Google Antigravity and every dependent model ID are removed. Available IDs: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `kimi-for-coding`,
+`kimi-for-coding-highspeed`, `deepseek-v4.1-flash-abliterated`,
+`glm-5.3-abliterated`, `glm-5.3-flash-abliterated`,
 `cohere/north-mini-code:free`, `dots-studio/dots-3-note-preview:free`,
 `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`,
 `nvidia/nemotron-3.5-lightning:free` — all selectable globally on `General` or per-agent on any named

@@ -180,11 +180,11 @@ test("paymentrequired: registered free provider, full catalogue, zero costs, no 
   try {
     const models = createOpenModels({ enableFailover: false });
     const ids = [
-      "claude-opus-5-5-high", "claude-sonnet-5-5-high", "deepseek-v4.1-flash-abliterated",
-      "gemini-3-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash-high",
-      "gemini-3.8-flash-tiered", "gemini-4-argon-high", "gemini-4-hydrogen-xhigh",
-      "gemini-4-neon-xhigh", "glm-5.3-abliterated", "glm-5.3-flash-abliterated",
-      "gpt-oss-120b-medium", "k3", "k3.1-pro", "k3.1-pro-highspeed",
+      "deepseek-v4.1-flash-abliterated",
+
+
+      "glm-5.3-abliterated", "glm-5.3-flash-abliterated",
+      "k3", "k3.1-pro", "k3.1-pro-highspeed",
       "kimi-for-coding", "kimi-for-coding-highspeed", "cohere/north-mini-code:free",
       "dots-studio/dots-3-note-preview:free",
       "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
@@ -253,10 +253,6 @@ test("reasoning effort max is preserved (never downgraded to high) on llmgateway
       ["allmodels", "deepseek/deepseek-v4.1-flash-abliterated"],
       ["paymentrequired", "k3.1-pro"],
       ["paymentrequired", "deepseek-v4.1-flash-abliterated"],
-      ["paymentrequired", "gemini-4-neon-xhigh"],
-      ["paymentrequired", "claude-opus-5-5-high"],
-      ["paymentrequired", "claude-sonnet-5-5-high"],
-      ["paymentrequired", "gpt-oss-120b-medium"],
     ]) {
       const m = models.getModel(provider, id);
       assert.ok(m, `${provider}/${id} registered`);
@@ -275,7 +271,7 @@ test("reasoning effort max is preserved (never downgraded to high) on llmgateway
       );
       await s.result();
       assert.deepEqual(captured?.reasoning, { effort: "max" }, `${provider}/${id} should send reasoning.effort=max`);
-      assert.ok(m.contextWindow >= 1_000_000 || id === "gpt-oss-120b-medium", `${provider}/${id} should keep full 1M context`);
+      assert.ok(m.contextWindow >= 1_000_000, `${provider}/${id} should keep full 1M context`);
       assert.ok(m.maxTokens >= 32768, `${provider}/${id} must not be artificially capped at 8192`);
       assert.notEqual(captured?.max_tokens, 8192, `${provider}/${id} must not inject 8192 clamp`);
     }
@@ -305,7 +301,7 @@ test("PAYMENTREQUIRED_FAILOVER=1 fails over on 429/cooldown to llmgateway -> all
       models: [
         { id: "k3.1-pro" },
         { id: "kimi-for-coding" },
-        { id: "gemini-4-neon-xhigh" },
+        { id: "deepseek-v4.1-flash-abliterated" },
       ],
     });
     routerFaux.setResponses([
@@ -313,8 +309,8 @@ test("PAYMENTREQUIRED_FAILOVER=1 fails over on 429/cooldown to llmgateway -> all
         routerCalls += 1;
         return fauxAssistantMessage([], { stopReason: "error", errorMessage: "HTTP 429 model_cooldown" });
       },
-      fauxAssistantMessage([fauxText("SUB_FAILOVER_GEMINI")]),
-      fauxAssistantMessage([fauxText("SUB_FAILOVER_GEMINI_2")]),
+      fauxAssistantMessage([fauxText("SUB_FAILOVER_DEEPSEEK")]),
+      fauxAssistantMessage([fauxText("SUB_FAILOVER_DEEPSEEK_2")]),
       fauxAssistantMessage([fauxText("KIMI_CODING_STILL_UP")]),
     ]);
     const llmFaux = fauxProvider({ provider: "llmgateway", models: [{ id: "deepseek-v4.1-flash-uncensored" }] });
@@ -330,13 +326,13 @@ test("PAYMENTREQUIRED_FAILOVER=1 fails over on 429/cooldown to llmgateway -> all
 
     const r1 = await wrapped.completeSimple(wrapped.getModel("paymentrequired", "k3.1-pro"), { messages: [{ role: "user", content: "1" }] }, {});
     assert.equal(r1.provider, "paymentrequired");
-    assert.equal(r1.model, "gemini-4-neon-xhigh");
+    assert.equal(r1.model, "deepseek-v4.1-flash-abliterated");
     assert.equal(routerCalls, 1);
 
-    // Second call to same tripped model skips dead k3.1-pro hop immediately and hits gemini-4-neon-xhigh
+    // Second call to same tripped model skips dead k3.1-pro hop immediately and hits deepseek-v4.1-flash-abliterated
     const r2 = await wrapped.completeSimple(wrapped.getModel("paymentrequired", "k3.1-pro"), { messages: [{ role: "user", content: "2" }] }, {});
     assert.equal(r2.provider, "paymentrequired");
-    assert.equal(r2.model, "gemini-4-neon-xhigh");
+    assert.equal(r2.model, "deepseek-v4.1-flash-abliterated");
     assert.equal(routerCalls, 1);
 
     // Different model on router is NOT tripped by k3.1-pro's cooldown
