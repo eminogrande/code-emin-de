@@ -399,7 +399,7 @@ node --no-warnings --test test/swarm.test.mjs
 ### Docker / SSH CLI Usage
 
 ```sh
-./scripts/init.sh                 # loads smartcard SSH public keys into .ssh/authorized_keys
+./scripts/init.sh                 # loads only Nuri-card public keys into .ssh/authorized_keys
 docker compose up -d --build
 ./test/smoke.sh
 

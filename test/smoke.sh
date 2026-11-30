@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export NURI_PCSC_PROTOCOL=T0
 docker compose exec -T -u agent swarm pi --version
 docker compose exec -T -u agent swarm node /usr/local/bin/durable-smoke
 docker compose exec -T -u agent -e MEMORY_DIR=/home/agent/.pi-durable/optmem swarm memo config >/dev/null
@@ -11,7 +12,8 @@ docker compose exec -T -u agent swarm node -e '
   if (!a.startsWith("CAVEMAN + ADHD MODE.")) process.exit(1);
 '
 docker compose exec -T -u agent swarm swarm status | grep -q '"liveTasks"'
-ssh -i "$HOME/.ssh/pi-durable-local-ed25519" -p 2222 \
-  -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+ssh -i "$HOME/.ssh/id_nuri_pcsc_sk_backup" -p 2222 \
+  -o SecurityKeyProvider=/Users/eminmahrt/Developer/nuri-passkey-prf-smartcard/dist/nuri-pcsc-sk-provider.so \
+  -o IdentityAgent=none -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
   -o UserKnownHostsFile="$HOME/.ssh/pi-durable-local-known_hosts" \
   agent@127.0.0.1 'printf "SSH_OK "; pi --version; swarm status | head -c 120; echo'

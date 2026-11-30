@@ -6,9 +6,8 @@ chmod 700 .ssh
 : > .ssh/authorized_keys.tmp
 for k in \
   "$HOME/.ssh/id_nuri_card_57274221.pub" \
-  "$HOME/.ssh/id_nuri_pcsc_sk_v2.pub" \
-  "$HOME/.ssh/yubikey5c.pub" \
-  "$HOME/.ssh/pi-durable-local-ed25519.pub"; do
+  "$HOME/.ssh/id_nuri_pcsc_sk_backup.pub" \
+  "$HOME/.ssh/id_nuri_pcsc_sk_v2.pub"; do
   [ -s "$k" ] && cat "$k" >> .ssh/authorized_keys.tmp
 done
 if [ ! -s .ssh/authorized_keys.tmp ] && [ ! -s .ssh/authorized_keys ]; then

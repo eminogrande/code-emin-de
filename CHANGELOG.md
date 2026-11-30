@@ -7,6 +7,10 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 Nuri-card-only SSH)
+
+- **Removed remaining traditional-key fallback (`scripts/init.sh`, `test/smoke.sh`, `test/ssh-smartcard.test.mjs`, `README.md`):** initialization seeds only three Nuri FIDO2 public keys, while the smoke path uses the Nuri handle, PC/SC provider, no agent, `IdentitiesOnly=yes`, and forced T=0. Regression coverage rejects retired key names. The real init script passed in an isolated directory; the full Docker smoke was not run because the local Docker daemon is stopped.
+
 ### Features & Fixes (2026-11-30 composer attachment lifecycle)
 
 - **Composer attachment cleanup (`src/web.mjs`, `src/chat-images.js`, `test/chat-images-e2e.test.mjs`, `test/chat-images.test.mjs`, `README.md`):** detach attachments immediately after payload encoding, before rendering or network dispatch, so stale thumbnails never sit in the composer during a model turn. Accepted sends discard detached entries; failures restore the exact attachments without consuming later pastes.
