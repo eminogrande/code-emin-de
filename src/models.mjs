@@ -118,14 +118,19 @@ export const LLMGATEWAY_TO_ALLMODELS_MAP = {
   "mistral-large-4-0": "moonshotai/kimi-k3.1-pro-abliterated",
 };
 
+// Stale Antigravity environment overrides must never select an unregistered model.
+export function resolveOrchestratorModel(provider, modelId) {
+  return resolveLeadModelChoice(provider, modelId) || { provider: "llmgateway", modelId: "kimi-k3.1-pro" };
+}
+
 // Empirically proven open-weights winners per role (open-frontier-swe-bench R1-R3 + ep2/ep3)
 export const ROLE_MODELS = {
-  lead: { provider: process.env.PROVIDER_LEAD || "llmgateway", modelId: process.env.MODEL_LEAD || "kimi-k3.1-pro" },
-  planner: { provider: process.env.PROVIDER_PLANNER || "llmgateway", modelId: process.env.MODEL_PLANNER || "kimi-k3.1-pro" },
+  lead: resolveOrchestratorModel(process.env.PROVIDER_LEAD || "llmgateway", process.env.MODEL_LEAD || "kimi-k3.1-pro"),
+  planner: resolveOrchestratorModel(process.env.PROVIDER_PLANNER || "llmgateway", process.env.MODEL_PLANNER || "kimi-k3.1-pro"),
   coder: { provider: process.env.PROVIDER_CODER || "llmgateway", modelId: process.env.MODEL_CODER || "deepseek-v4.1-flash-uncensored" },
   coderFast: { provider: process.env.PROVIDER_CODER_FAST || "llmgateway", modelId: process.env.MODEL_CODER_FAST || "deepseek-v4.1-flash-1017" },
-  reviewer: { provider: process.env.PROVIDER_REVIEWER || "llmgateway", modelId: process.env.MODEL_REVIEWER || "kimi-k3.1-pro" },
-  reviewerDeep: { provider: process.env.PROVIDER_REVIEWER_DEEP || "llmgateway", modelId: process.env.MODEL_REVIEWER_DEEP || "kimi-k3.1-pro" },
+  reviewer: resolveOrchestratorModel(process.env.PROVIDER_REVIEWER || "llmgateway", process.env.MODEL_REVIEWER || "kimi-k3.1-pro"),
+  reviewerDeep: resolveOrchestratorModel(process.env.PROVIDER_REVIEWER_DEEP || "llmgateway", process.env.MODEL_REVIEWER_DEEP || "kimi-k3.1-pro"),
   support: { provider: process.env.PROVIDER_SUPPORT || "llmgateway", modelId: process.env.MODEL_SUPPORT || "glm-5.3" },
   social: { provider: process.env.PROVIDER_SOCIAL || "llmgateway", modelId: process.env.MODEL_SOCIAL || "kimi-k3.1-pro" },
   watcher: { provider: process.env.PROVIDER_WATCHER || "llmgateway", modelId: process.env.MODEL_WATCHER || "glm-5.3" },

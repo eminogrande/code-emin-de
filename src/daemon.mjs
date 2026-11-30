@@ -1694,6 +1694,7 @@ export async function openSwarmDaemon({
     const ov = sDoc.leadModelOverride;
     const chosen = ov ? resolveLeadModelChoice(ov.provider, ov.modelId) : null;
     if (chosen) await configure(tx, lead.id, { model: chosen });
+    else if (ov) sDoc.leadModelOverride = null;
   }, BACKGROUND_CONTEXT);
   syncedMemoryVersion.set(lead.id, optmem.getVersion());
 
@@ -1711,11 +1712,17 @@ export async function openSwarmDaemon({
         instructions: o.instructions || "",
       });
       const full = await composeInstructionsWithMemory(base);
+      const savedModel = o.id === DEFAULT_ORCHESTRATION_ID ? snap?.leadModelOverride : o.model;
+      const chosenModel = resolveLeadModelChoice(savedModel?.provider, savedModel?.modelId) || roleModels.lead;
       await harness.commit(async (tx) => {
         await configure(tx, o.convId, {
+          model: chosenModel,
+          thinkingLevel: "max",
           tools: roleToolSet("orchestrator", o.preset || "custom"),
           instructions: full,
         });
+        const doc = await tx.doc(SwarmDoc);
+        if (doc.orchestrations?.[o.id]) doc.orchestrations[o.id].model = chosenModel;
       }, BACKGROUND_CONTEXT);
       syncedMemoryVersion.set(o.convId, optmem.getVersion());
     }

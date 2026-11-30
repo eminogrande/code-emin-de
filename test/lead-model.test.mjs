@@ -6,11 +6,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { startUnixSocketServer, unixRpc } from "../src/cli.mjs";
 import { openSwarmDaemon } from "../src/daemon.mjs";
-import { LEAD_MODEL_CHOICES, resolveLeadModelChoice, ROUTER_PAYMENTREQUIRED_MODELS } from "../src/models.mjs";
+import { LEAD_MODEL_CHOICES, resolveLeadModelChoice, resolveOrchestratorModel, ROLE_THINKING, ROUTER_PAYMENTREQUIRED_MODELS } from "../src/models.mjs";
 import { startWebServer } from "../src/web.mjs";
 
 test("1. allowlist: only known verified provider/model pairs resolve", () => {
   assert.ok(LEAD_MODEL_CHOICES.length >= 4);
+  assert.deepEqual(resolveOrchestratorModel("paymentrequired", "gemini-4-neon-xhigh"), { provider: "llmgateway", modelId: "kimi-k3.1-pro" });
+  assert.equal(ROLE_THINKING.lead, "max");
+  assert.equal(ROLE_THINKING.orchestrator, "max");
   assert.deepEqual(resolveLeadModelChoice("llmgateway", "kimi-k3.1-pro"), {
     provider: "llmgateway",
     modelId: "kimi-k3.1-pro",
@@ -90,6 +93,41 @@ test("2. daemon: override validates, persists in SwarmDoc, and becomes the effec
       }
     } finally {
       await daemon.close().catch(() => {});
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("2b. stale Neon overrides restart on Kimi K3.1 Pro for General and named orchestrators", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lead-model-stale-neon-"));
+  const dataDir = join(root, "data");
+  const workspaceDir = join(root, "workspace");
+  const { SwarmDoc } = await import("../src/daemon.mjs");
+  const { BACKGROUND_CONTEXT } = await import("@earendil-works/chord/context");
+  try {
+    const daemon = await openSwarmDaemon({ dataDir, workspaceDir });
+    const created = await daemon.createOrchestration({ name: "stale-neon" });
+    await daemon.harness.commit(async (tx) => {
+      const doc = await tx.doc(SwarmDoc);
+      const stale = { provider: "paymentrequired", modelId: "gemini-4-neon-xhigh" };
+      doc.leadModelOverride = stale;
+      doc.orchestrations[created.id].model = stale;
+    }, BACKGROUND_CONTEXT);
+    await daemon.close();
+
+    const restarted = await openSwarmDaemon({ dataDir, workspaceDir });
+    try {
+      const status = await restarted.status();
+      assert.equal(status.lead.provider, "llmgateway");
+      assert.equal(status.lead.model, "kimi-k3.1-pro");
+      assert.equal(status.lead.overridden, false);
+      const orchestrations = await restarted.listOrchestrations();
+      assert.deepEqual(orchestrations.find((o) => o.id === created.id)?.model, { provider: "llmgateway", modelId: "kimi-k3.1-pro" });
+      const doc = await restarted.harness.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
+      assert.equal(doc.leadModelOverride, null);
+    } finally {
+      await restarted.close();
     }
   } finally {
     await rm(root, { recursive: true, force: true });

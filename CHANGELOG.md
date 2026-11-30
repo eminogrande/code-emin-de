@@ -18,6 +18,7 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 ### Features & Fixes (2026-11-30)
 
 - **Removed suspended Google Antigravity models (`src/models.mjs`, `src/web.mjs`, `test/lead-model.test.mjs`, `test/models-failover.test.mjs`, `README.md`):** Removed all nine Gemini IDs plus Antigravity-hosted Claude Opus/Sonnet and GPT-OSS from the PaymentRequired registry, Lead dropdown, per-agent allowlist, and subscription failover. The remaining subscription failover uses DeepSeek before the existing LLMGateway, AllModels, and local-llama tiers. Regression coverage rejects every retired ID and verifies the remaining failover path.
+- **Pinned orchestrators to Kimi K3.1 Pro max (`src/models.mjs`, `src/daemon.mjs`, `test/lead-model.test.mjs`, `README.md`):** Lead, planner, and reviewer environment settings now fall back to `llmgateway/kimi-k3.1-pro` when retired or invalid. Startup clears stale General overrides and reapplies Kimi K3.1 Pro with max reasoning to named orchestrators whose saved model is no longer allowlisted; valid explicit overrides remain intact. Restart coverage seeds Neon overrides for General and a named orchestrator and verifies both recover to Kimi.
 
 ### Features & Fixes (2026-11-29)
 
