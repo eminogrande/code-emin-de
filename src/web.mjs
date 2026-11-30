@@ -2153,6 +2153,20 @@ async function send(steer = false) {
     const appendix = fileBlocks.map((fb) => 'File: ' + fb.name + '\\n' + fence + '\\n' + fb.text + '\\n' + fence).join('\\n\\n');
     text = text ? (text + '\\n\\n' + appendix) : appendix;
   }
+  // Detach from the composer immediately after payload encoding, BEFORE any render or
+  // network call: if rendering or the daemon throws, we still restore below. Without
+  // this the old post-response clear could be skipped by a render error and the stale
+  // thumbnail + count stayed in the composer forever (the exact production bug).
+  const canDetach = !!window.chatImages && typeof window.chatImages.detach === 'function';
+  const detached = canDetach && imgs.length ? window.chatImages.detach(imgs.length) : [];
+  let decided = false;
+  const keepAttachments = (failed) => {
+    if (decided || !detached.length) return;
+    decided = true;
+    if (failed) window.chatImages.restore(detached);
+    else window.chatImages.discard(detached);
+  };
+  try {
   q.value = '';
   fit();
   const userNode = addHtml('u', '', text);
@@ -2185,19 +2199,6 @@ async function send(steer = false) {
   }
   const pending = addHtml('a', '', '…');
   schedulePoll(BUSY_POLL_MS);
-  // Payload encoding is done: hand the deck to the request in flight so no stale
-  // thumbnails or "N attached" count sit in the composer while the model works (the
-  // server answers only when the run finishes). Object URLs stay alive until the
-  // response decides — success revokes them, failure puts the exact attachments back.
-  const canDetach = !!window.chatImages && typeof window.chatImages.detach === 'function';
-  const detached = canDetach && imgs.length ? window.chatImages.detach(imgs.length) : [];
-  let decided = false;
-  const keepAttachments = (failed) => {
-    if (decided || !detached.length) return;
-    decided = true;
-    if (failed) window.chatImages.restore(detached);
-    else window.chatImages.discard(detached);
-  };
   try {
     const r = await fetch('/api/chat', {
       method: 'POST',
@@ -2262,6 +2263,12 @@ async function send(steer = false) {
   } finally {
     log.scrollTop = log.scrollHeight;
     schedulePoll(POLL_MS);
+  }
+  } catch (renderErr) {
+    keepAttachments(true);
+    log.scrollTop = log.scrollHeight;
+    schedulePoll(POLL_MS);
+    throw renderErr;
   }
 }
 
