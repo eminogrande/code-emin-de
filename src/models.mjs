@@ -33,7 +33,7 @@ export const ROUTER_PAYMENTREQUIRED_MODELS = [
 ];
 
 const MAX_THINKING_LEVEL_MAP = { off: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
-const OPEN_WEIGHTS_ID = /kimi|moonshot|deepseek|glm|z-ai|qwen|nemotron|nvidia|minimax|muse|cohere|north|dots|mistral|mixtral|llama|gemma|phi|gpt-oss|abliterated|lfm/i;
+const OPEN_WEIGHTS_ID = /kimi|moonshot|deepseek|glm|z-ai|qwen|nemotron|nvidia|minimax|muse|cohere|north|dots|mistral|mixtral|llama|gemma|phi|gpt-oss|abliterated|lfm|^k3(?:[.-]|$)/i;
 
 function positiveNumber(...values) {
   for (const value of values) {

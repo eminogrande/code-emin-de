@@ -90,6 +90,7 @@ test("4. one live endpoint supplies the complete open-weights inventory and real
     return Response.json({ data: [
       { id: "qwen3.9-new", name: "Qwen New", context_length: 262144, max_completion_tokens: 32768, supported_parameters: ["reasoning"] },
       { id: "deepseek-v5-new", name: "DeepSeek New", context_length: 500000, top_provider: { max_completion_tokens: 24000 }, architecture: { input_modalities: ["text"] } },
+      { id: "k3.1-pro-highspeed", name: "Kimi K3.1 Pro Highspeed", context_length: 1048576, max_completion_tokens: 65536 },
       { id: "claude-proprietary", context_length: 200000 },
       { id: "auto", context_length: 1048576 },
     ] });
@@ -105,6 +106,7 @@ test("4. one live endpoint supplies the complete open-weights inventory and real
   assert.equal(models.getModel("paymentrequired", "qwen3.9-new").contextWindow, 262144);
   assert.equal(models.getModel("paymentrequired", "qwen3.9-new").maxTokens, 32768);
   assert.equal(models.getModel("paymentrequired", "deepseek-v5-new").maxTokens, 24000);
+  assert.equal(models.getModel("paymentrequired", "k3.1-pro-highspeed").contextWindow, 1048576);
   assert.equal(models.getModel("paymentrequired", "claude-proprietary"), undefined);
   assert.equal(models.getModel("paymentrequired", "auto"), undefined);
   assert.equal(models.getModel("paymentrequired", "glm-5.3-abliterated"), undefined, "successful refresh removes stale fallback IDs");
