@@ -107,6 +107,8 @@ test("4. one live endpoint supplies the complete open-weights inventory and real
   assert.equal(models.getModel("paymentrequired", "deepseek-v5-new").maxTokens, 24000);
   assert.equal(models.getModel("paymentrequired", "claude-proprietary"), undefined);
   assert.equal(models.getModel("paymentrequired", "auto"), undefined);
+  assert.equal(models.getModel("paymentrequired", "glm-5.3-abliterated"), undefined, "successful refresh removes stale fallback IDs");
+  assert.equal(listWorkerModelChoices(models).some((m) => m.modelId === "k3.1-pro"), false, "forced runtime orchestrator is not advertised as available worker inventory");
   assert.equal(models.getModel("llmgateway", "kimi-k3.1-pro"), undefined);
   assert.equal(models.getModel("allmodels", "moonshotai/kimi-k3.1-pro-abliterated"), undefined);
   assert.equal(models.getModel("local-llama", "local-failsafe"), undefined);

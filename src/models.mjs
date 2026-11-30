@@ -1,4 +1,4 @@
-import { AssistantMessageEventStream, createModels, createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream, createModels, envApiKeyAuth } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 
 export const MODEL_PROVIDERS = Object.freeze(["paymentrequired"]);
@@ -98,37 +98,57 @@ function wrapApiWithPayload(payloadPatch) {
 
 function paymentRequiredProvider({ baseUrl, fetchImpl, timeoutMs }) {
   const fallback = new Map(ROUTER_PAYMENTREQUIRED_MODELS.map((m) => [m.id, m]));
-  return createProvider({
+  const baseline = ROUTER_PAYMENTREQUIRED_MODELS.map((m) => runtimeModel(baseUrl, m));
+  const api = wrapApiWithPayload((payload, model) => {
+    if (!payload || typeof payload !== "object") return payload;
+    if (model.reasoning && !payload.reasoning) return { ...payload, reasoning: { effort: "max" } };
+    return payload;
+  });
+  let dynamicModels;
+
+  async function fetchAvailable(credential, signal) {
+    const key = credential?.type === "api_key" ? credential.key : credential?.key;
+    const response = await fetchImpl(`${baseUrl}/models`, {
+      headers: { Accept: "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+    });
+    if (!response.ok) throw new Error(`PaymentRequired Router catalog returned HTTP ${response.status}`);
+    const body = await response.json();
+    if (!Array.isArray(body?.data)) throw new Error("PaymentRequired Router catalog has no data array");
+    const available = body.data.map((row) => catalogModel(baseUrl, row, fallback)).filter(Boolean);
+    if (!available.some((m) => m.id === ORCHESTRATOR_MODEL.modelId)) {
+      available.unshift(runtimeModel(baseUrl, { ...fallback.get(ORCHESTRATOR_MODEL.modelId), catalogUnavailable: true }));
+    }
+    return available;
+  }
+
+  return {
     id: "paymentrequired",
     name: "PaymentRequired Router",
     baseUrl,
     auth: { apiKey: envApiKeyAuth("PaymentRequired Router access token", ["ROUTER_PAYMENTREQUIRED_API_KEY"]) },
-    models: ROUTER_PAYMENTREQUIRED_MODELS.map((m) => runtimeModel(baseUrl, m)),
-    fetchModels: async ({ credential, signal }) => {
-      const key = credential?.type === "api_key" ? credential.key : credential?.key;
-      const response = await fetchImpl(`${baseUrl}/models`, {
-        headers: { Accept: "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-      });
-      if (!response.ok) throw new Error(`PaymentRequired Router catalog returned HTTP ${response.status}`);
-      const body = await response.json();
-      if (!Array.isArray(body?.data)) throw new Error("PaymentRequired Router catalog has no data array");
-      const available = body.data.map((row) => catalogModel(baseUrl, row, fallback)).filter(Boolean);
-      if (!available.some((m) => m.id === ORCHESTRATOR_MODEL.modelId)) {
-        available.unshift(runtimeModel(baseUrl, fallback.get(ORCHESTRATOR_MODEL.modelId)));
+    getModels: () => dynamicModels ?? baseline,
+    refreshModels: async (context) => {
+      if (context.stored) {
+        const restored = context.stored.models.filter((model) => model.provider === "paymentrequired");
+        if (!(await context.publish({ update: () => { dynamicModels = restored; } }))) return;
       }
-      return available;
+      if (!context.allowNetwork || context.signal.aborted) return;
+      const available = await fetchAvailable(context.credential, context.signal);
+      if (context.signal.aborted) return;
+      await context.publish({
+        persist: { models: available, checkedAt: Date.now() },
+        update: () => { dynamicModels = available; },
+      });
     },
-    api: wrapApiWithPayload((payload, model) => {
-      if (!payload || typeof payload !== "object") return payload;
-      if (model.reasoning && !payload.reasoning) return { ...payload, reasoning: { effort: "max" } };
-      return payload;
-    }),
-  });
+    stream: (model, context, options) => api.stream(model, context, options),
+    streamSimple: (model, context, options) => api.streamSimple(model, context, options),
+  };
 }
 
 export function listWorkerModelChoices(models) {
   return models.getModels("paymentrequired")
+    .filter((m) => !m.catalogUnavailable)
     .map((m) => ({ provider: m.provider, modelId: m.id, name: m.name, contextWindow: m.contextWindow, maxTokens: m.maxTokens }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

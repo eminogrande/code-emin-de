@@ -164,7 +164,7 @@ https://router.paymentrequired.com/v1
 ```
 
 - **Upstreams stay private:** LLMGateway, AllModels, DeepSeek, and other providers can be used inside the router, but the coding tool has no direct URLs, provider registrations, or credentials for them. No direct local-model provider is registered.
-- **Live inventory:** the catalog refreshes at startup and in the background every 60 seconds. Provider-reported context/output limits drive both runtime validation and the worker dropdown. Failed refreshes retain the last known inventory and surface the error.
+- **Live inventory:** the catalog refreshes at startup and in the background every 60 seconds. A successful response replaces stale fallback IDs exactly; provider-reported context/output limits drive both runtime validation and the worker dropdown. Failed refreshes retain the last known inventory and surface the error.
 - **Fixed orchestrators:** General, named orchestrators, planners, and reviewers always use `paymentrequired/k3.1-pro`, `max` reasoning, and `1,048,576` context. Saved orchestrator overrides are cleared on restart.
 - **Worker choice:** the dropdown selects the default model for new workers, persisted in `SwarmDoc.workerModelOverride`. Per-worker `modelId` overrides are also validated against the live catalog.
 - **Router-only failover:** quota/billing/`5xx`/network failures retry only equivalent models inside this router, with five-minute per-model cooldowns. Kimi K3.1 Pro can fail over to Kimi K3.1 Pro Highspeed. HTTP `413` is not blindly retried.
