@@ -14,6 +14,7 @@ const PNG_1x1 = Buffer.from(
   "base64",
 );
 const DATA = PNG_1x1.toString("base64");
+const withoutGitContext = (text) => text.replace(/^\[GIT_CONTEXT:[^\n]*\]\n/, "");
 
 async function boot() {
   const root = await mkdtemp(join(tmpdir(), "swarm-img-"));
@@ -44,7 +45,7 @@ test("pasted image reaches the provider as an image block and history keeps only
 
     const entries = await daemon.readTranscript(1, 10);
     const user = entries.find((e) => e.role === "user");
-    assert.equal(user.text, "what is this");
+    assert.equal(withoutGitContext(user.text), "what is this");
     assert.deepEqual(user.images, [imageId(PNG_1x1)]);
     assert.ok(!JSON.stringify(user).includes(DATA.slice(0, 40)), "no base64 in history");
 
@@ -56,7 +57,7 @@ test("pasted image reaches the provider as an image block and history keeps only
     const img = blocks.find((b) => b.type === "image");
     assert.equal(img.mimeType, "image/png");
     assert.equal(img.data, DATA);
-    assert.equal(blocks.find((b) => b.type === "text").text, "what is this");
+    assert.equal(withoutGitContext(blocks.find((b) => b.type === "text").text), "what is this");
   } finally {
     await daemon.close();
     await rm(root, { recursive: true, force: true });
@@ -89,7 +90,7 @@ test("image-only message stores no empty text block and text-only stays a plain 
   const { root, daemon } = await boot();
   try {
     await daemon.chat("", { images: [{ mimeType: "image/png", data: DATA }] });
-    assert.equal((await daemon.readTranscript(1, 10)).find((e) => e.role === "user").text, "");
+    assert.equal(withoutGitContext((await daemon.readTranscript(1, 10)).find((e) => e.role === "user").text), "");
 
     await daemon.chat("plain text", {});
     const conv = await daemon.harness.conversation(1, { background: true });

@@ -7,6 +7,11 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 composer attachment lifecycle)
+
+- **Composer attachment cleanup (`src/web.mjs`, `src/chat-images.js`, `test/chat-images-e2e.test.mjs`, `test/chat-images.test.mjs`, `README.md`):** detach attachments immediately after payload encoding, before rendering or network dispatch, so stale thumbnails never sit in the composer during a model turn. Accepted sends discard detached entries; failures restore the exact attachments without consuming later pastes.
+- **Production-real image fixtures (`test/chat-images-daemon.test.mjs`):** strip only the injected Git-context prefix before asserting exact user text, allowing the real daemon tests to pass both outside and inside the production repository without changing prompt behavior.
+
 ### Features & Fixes (2026-11-30 unlimited workers + usable busy General)
 
 - **Removed the historical 25-worker cap (`src/daemon.mjs`, `test/parallel-inbox.test.mjs`, `test/orchestrations.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`):** both manual worker creation and busy-General parallel-inbox creation counted every durable worker, including archived history. Neither path now applies a worker-count quota; finished history remains intact and cannot block new work. Regression coverage seeds 35 archived workers, then proves named one-shot/recurring creation and a second prompt during an active General turn both succeed.
