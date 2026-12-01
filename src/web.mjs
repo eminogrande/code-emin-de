@@ -1,11 +1,12 @@
 #!/usr/bin/env -S node --no-warnings
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { realpathSync, writeFileSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { createReadStream, realpathSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32 } from "node:zlib";
 import { unixRpc } from "./cli.mjs";
 import { ID_RE, MAX_BODY_BYTES, storeImages } from "./image-util.mjs";
 import { renderMarkdown } from "./markdown.mjs";
@@ -23,6 +24,12 @@ const ORIGINS_ENV = (process.env.WEBAUTHN_ORIGINS || "")
   .filter(Boolean);
 const PORT = Number(process.env.SWARM_WEB_PORT || "3001");
 const COOKIE_NAME = ORIGIN.startsWith("https://") ? "__Host-s" : "swarm_s";
+
+// Bitwala illustration archive: fixed absolute defaults (module-relative, no traversal).
+const PROJECT_ROOT = dirname(fileURLToPath(new URL(".", import.meta.url)));
+const BITWALA_ZIP = join(PROJECT_ROOT, "workspace", "output", "bitwala-illustrations.zip");
+const BITWALA_SRC = join(PROJECT_ROOT, "workspace", "nuri-website", "public", "live", "editorial");
+const BITWALA_FILE_RE = /^bitwala-[a-z0-9-]+\.webp$/;
 
 function buildAllowedOrigins(defaultRpId, defaultOrigin, extraOrigins = []) {
   const byHost = new Map();
@@ -67,6 +74,64 @@ function extOf(mimeType) {
 function sessionCookieHeader(token, maxAgeSec = 14 * 86_400) {
   const secure = ORIGIN.startsWith("https://") ? "; Secure" : "";
   return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${secure}`;
+}
+
+// Store-only (webp is already compressed) deterministic zip: fixed 1980-01-01 stamps, sorted names.
+function buildStoreZip(entries) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const { name, data } of entries) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const sum = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 names
+    local.writeUInt16LE(0, 8); // store
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(sum, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0x0800, 8);
+    cd.writeUInt16LE(0, 10);
+    cd.writeUInt16LE(0, 12);
+    cd.writeUInt16LE(0x21, 14);
+    cd.writeUInt32LE(sum, 16);
+    cd.writeUInt32LE(data.length, 20);
+    cd.writeUInt32LE(data.length, 24);
+    cd.writeUInt16LE(nameBuf.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    parts.push(local, nameBuf, data);
+    central.push(cd, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cdBuf, eocd]);
+}
+
+// Regenerate the archive from the editorial source dir (sorted, only bitwala-*.webp).
+async function writeBitwalaZip(srcDir, outFile) {
+  const names = (await readdir(srcDir)).filter((n) => BITWALA_FILE_RE.test(n)).sort();
+  if (names.length === 0) return null;
+  const entries = [];
+  for (const name of names) entries.push({ name, data: await readFile(join(srcDir, name)) });
+  const buf = buildStoreZip(entries);
+  await mkdir(dirname(outFile), { recursive: true });
+  await writeFile(outFile, buf);
+  return buf;
 }
 
 const SECURITY_HEADERS = {
@@ -2262,6 +2327,8 @@ export async function startWebServer({
   rpId = RP_ID,
   origin = ORIGIN,
   origins = ORIGINS_ENV,
+  bitwalaZipPath = BITWALA_ZIP,
+  bitwalaSrcDir = BITWALA_SRC,
 } = {}) {
   const dataDirResolved = dirname(authDbPath);
   await mkdir(dirname(authDbPath), { recursive: true });
@@ -2441,6 +2508,33 @@ export async function startWebServer({
           } catch {}
         }
         return sendJson(404, { error: "not_found" });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/download/bitwala-illustrations") {
+        const zipPath = bitwalaZipPath;
+        try {
+          await stat(zipPath);
+        } catch {
+          if (!(await writeBitwalaZip(bitwalaSrcDir, zipPath).catch(() => null))) {
+            return sendJson(404, { error: "archive_unavailable" });
+          }
+        }
+        let size = 0;
+        try {
+          size = (await stat(zipPath)).size;
+        } catch {
+          return sendJson(404, { error: "archive_unavailable" });
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": 'attachment; filename="bitwala-illustrations.zip"',
+          "Content-Length": String(size),
+          ...SECURITY_HEADERS,
+          "Cache-Control": "private, no-store",
+        });
+        const stream = createReadStream(zipPath);
+        stream.on("error", () => res.destroy());
+        return stream.pipe(res);
       }
 
       if (req.method === "POST" && url.pathname === "/api/render") {
