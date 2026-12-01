@@ -7,6 +7,10 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-11-30 image history prune, 413 fix)
+
+- **Chat no longer replays every old inline image (`src/daemon.mjs`, `test/chat-images-history-prune.test.mjs`):** WHY: the model request replayed every pasted screenshot as full base64 on every turn, so image-heavy conversations grew until the Router/upstream answered `413: Request too large` (K3 fallbacks also failed 413/402). Every turn now sends only the current turn's image bytes; already-committed image blocks are replaced in-model by a `[image <id> omitted from history]` marker, so text history stays complete and the UI keeps its thumbnails. Coverage drives four consecutive image turns and asserts the image count stays at 3, 1, 0, 1 while old text survives.
+
 ### Features & Fixes (2026-11-30 single PaymentRequired Router)
 
 - **One model endpoint (`src/models.mjs`, `src/daemon.mjs`, `src/triage.mjs`, `src/commands.mjs`, `src/harness-bench.mjs`, `src/reinforce.mjs`, `.env.example`):** the coding tool now registers only `paymentrequired` at `https://router.paymentrequired.com/v1`. Direct LLMGateway, AllModels, DeepSeek, and local-provider registrations were removed; those upstreams remain private router implementation details. Discovery refreshes at startup and every 60 seconds; successful responses replace stale fallback IDs exactly, while failures retain the last successful inventory.
