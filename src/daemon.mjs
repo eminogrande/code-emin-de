@@ -631,6 +631,39 @@ export async function openSwarmDaemon({
     return conv.commit((tx) => tx.entry(AssistantEntry, entryId), BACKGROUND_CONTEXT);
   }
 
+  // Old inline images are replayed with every turn and alone can exceed the upstream body limit
+  // ("413: Request too large"). Only the current turn keeps its bytes; older image blocks are
+  // replaced by a marker text block so the text history stays complete.
+  const IMAGE_MARKER_RE = /\[image ([a-f0-9]{32}) omitted from history\]/g;
+
+  function hasImageBlocks(messages) {
+    return messages.some((m) => Array.isArray(m?.content) && m.content.some((b) => b?.type === "image"));
+  }
+
+  function withoutImageBlocks(message) {
+    if (!Array.isArray(message?.content)) return message;
+    const content = message.content.map((block) =>
+      block?.type === "image"
+        ? { type: "text", text: `[image ${imageId(Buffer.from(String(block.data || ""), "base64"))} omitted from history]` }
+        : block,
+    );
+    return { ...message, content };
+  }
+
+  /** Strip image payloads from every entry already in the conversation. Returns edited entry count. */
+  async function pruneReplayedImages(conv) {
+    const ctx = await conv.context(BACKGROUND_CONTEXT);
+    const edits = [];
+    for (const entry of ctx.entries) {
+      const messages = entry.model ?? [];
+      if (!hasImageBlocks(messages)) continue;
+      edits.push({ target: entry.id, action: "replace", messages: messages.map(withoutImageBlocks) });
+    }
+    if (!edits.length) return 0;
+    await conv.submit({ type: "write", entry: { kind: "swarm.image_prune", edits } }, BACKGROUND_CONTEXT);
+    return edits.length;
+  }
+
   // Read full non-truncated transcript of any sibling conversation
   async function readConversationTranscript(convId, maxEntries = 40) {
     if (!harnessRef) return [];
@@ -647,9 +680,12 @@ export async function openSwarmDaemon({
         if (typeof m.content === "string") return { id: e.id, role: "user", text: m.content };
         const blocks = m.content || [];
         const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-        // History carries content-addressed ids only, never the base64 payload.
-        const images = blocks.filter((b) => b.type === "image").map((b) => imageId(Buffer.from(String(b.data || ""), "base64")));
-        return { id: e.id, role: "user", text, ...(images.length ? { images } : {}) };
+        // History carries content-addressed ids only, never the base64 payload; pruned turns keep the id in text.
+        const images = [
+          ...blocks.filter((b) => b.type === "image").map((b) => imageId(Buffer.from(String(b.data || ""), "base64"))),
+          ...[...text.matchAll(IMAGE_MARKER_RE)].map((m) => m[1]),
+        ];
+        return { id: e.id, role: "user", text, ...(images.length ? { images: [...new Set(images)] } : {}) };
       }
       if (m.role === "assistant") {
         const texts = (m.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
@@ -2013,6 +2049,8 @@ export async function openSwarmDaemon({
       const routeInfo = await classifyUserPrompt(text, triageOpts);
       if (routeInfo.route === "side_chat_readonly" && targetWorkerId === "lead" && !steer) {
         const side = await getBtwConversation();
+        // Keep only this turn's image bytes in the replayed side-chat request.
+        await pruneReplayedImages(side).catch(() => {});
         const sub = await side.submit(
           { type: "input", content: modelContent(`[LIVE SIDE-CHAT /btw]\n${routeInfo.cleanPrompt}`) },
           BACKGROUND_CONTEXT,
@@ -2076,6 +2114,7 @@ export async function openSwarmDaemon({
           }
           const workerId = `w-inbox-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
           const workerModel = await resolveWorkerModel("coder");
+          await pruneReplayedImages(targetConv).catch(() => {});
           let convId;
           await harness.commit(async (tx) => {
             // Admission of the original message is atomic with worker/task creation.
@@ -2124,6 +2163,8 @@ export async function openSwarmDaemon({
         ((targetWorkerId === "lead" || isOrchestrationTarget) && routeInfo.route === "fanout_parallel"
           ? `[ROUTER_HINT: fanout_parallel — spawn separate parallel workers via spawn_worker for each concrete task and return immediately]\n${text}`
           : text);
+      // Only this turn's images are sent as bytes; earlier ones are pruned to markers.
+      await pruneReplayedImages(targetConv).catch(() => {});
       const sub = await targetConv.submit(
         {
           type: "input",
