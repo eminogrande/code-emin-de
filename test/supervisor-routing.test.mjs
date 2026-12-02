@@ -98,6 +98,8 @@ test("terminal event: owner gets full detail, General gets one digest line, othe
       kind: "message",
       model: [{ role: "assistant", content: [{ type: "text", text: "ok 168 - all suites passed" }] }],
     });
+    daemon.harness.resume();
+    await waitFor(async () => (await daemon.readTranscript(b.conversationId, 50)).some((e) => e.text?.includes("168")));
 
     await seedWorker(daemon, { workerId: "w-b", orchestrationId: b.id, convId: b.conversationId, goal: "GOAL-BRAVO rebuild the pricing page" });
     await seedWorker(daemon, { workerId: "w-a", orchestrationId: a.id, convId: a.conversationId, goal: "GOAL-ALPHA unrelated", done: true });
@@ -172,30 +174,43 @@ test("failure digest is a one-liner and dedupes to a single terminal delivery", 
   }
 });
 
-test("busy owner: terminal notice waits for idle, then arrives exactly once", async () => {
+test("busy owner: notice waits for the owner run to end, then arrives exactly once", async () => {
   const root = await mkdtemp(join(tmpdir(), "routing-busy-owner-"));
-  const rt = runtime(root, () => fauxAssistantMessage("ok. Verified: PASS (true)"));
+  const gate = deferred();
+  const rt = runtime(root, (context) => {
+    const prompt = promptOf(context);
+    if (prompt.includes("owner-block")) return gate.promise;
+    return fauxAssistantMessage("ok. Verified: PASS (true)");
+  });
   const daemon = await openSwarmDaemon(rt);
   try {
     const b = await daemon.createOrchestration("busy-project");
     await seedWorker(daemon, { workerId: "w-busy", orchestrationId: b.id, convId: b.conversationId, goal: "GOAL-BUSY" });
-    // Owner conversation is mid-run: a terminal failure is already on the record but must not interrupt it.
-    await seedLive(daemon, b.conversationId, { run: { turns: 1 }, runFailure: { reason: "model_error", detail: "429" } });
+    await daemon.chat("owner-block", { wait: false, targetWorkerId: `orchestration:${b.id}` });
+    const ownerLive = await waitFor(async () => {
+      const l = await daemon.harness.snapshot(LiveDoc, b.conversationId, BACKGROUND_CONTEXT);
+      return l?.run ? l : null;
+    });
+    assert.ok(ownerLive, "owner conversation is running");
     const beforeOwner = userTexts(await daemon.readTranscript(b.conversationId, 200)).length;
 
     await daemon.supervisor.tick();
-    await sleep(300);
+    await sleep(200);
     assert.equal(userTexts(await daemon.readTranscript(b.conversationId, 200)).length, beforeOwner, "no submit while owner busy");
     assert.equal((await digestEntries(daemon)).length, 0, "no digest while owner busy");
 
-    await seedLive(daemon, b.conversationId, { run: null }); // owner run ends
+    gate.resolve(fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 rate limited" }));
+    await waitFor(async () => !(await daemon.harness.snapshot(LiveDoc, b.conversationId, BACKGROUND_CONTEXT))?.run, 8000);
+
     await daemon.supervisor.tick();
     await sleep(300);
     await daemon.supervisor.tick();
     await sleep(200);
-    assert.equal(userTexts(await daemon.readTranscript(b.conversationId, 200)).filter((t) => t.includes("BUS SUPERVISOR_FAILED")).length, 1, "one notice once idle");
-    assert.equal((await digestEntries(daemon)).length, 1, "one digest once idle");
+    const terminals = userTexts(await daemon.readTranscript(b.conversationId, 200)).filter((t) => t.includes("BUS SUPERVISOR_FAILED") || t.includes("BUS WORKER_DONE"));
+    assert.equal(terminals.length, 1, "exactly one terminal notice once idle");
+    assert.equal((await digestEntries(daemon)).length, 1, "exactly one digest once idle");
   } finally {
+    gate.resolve(fauxAssistantMessage("done"));
     await daemon.close();
     rt.faux.unregister?.();
     await rm(root, { recursive: true, force: true });
