@@ -246,10 +246,11 @@ export function createSupervisor({
       w.supervisor = { ...(w.supervisor || {}), status: "done", doneAnnounced: true };
     });
     const summary = summarizeTranscript(entries);
+    // The owner keeps the full picture (goal + commit/tests); General only gets the digest line.
     await deliver(
       worker,
       "WORKER_DONE",
-      `[supervisor] ${worker.workerId} (${worker.role}) finished after ${sup.autoResumes || 0} auto-resume(s).${formatSummary(summary)}`,
+      `[supervisor] ${worker.workerId} (${worker.role}) finished after ${sup.autoResumes || 0} auto-resume(s).\nGoal: ${await goalText(worker, entries)}${formatSummary(summary)}`,
       { kind: "done", summary },
     );
   }
