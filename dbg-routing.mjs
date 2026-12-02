@@ -28,4 +28,8 @@ await new Promise(r=>setTimeout(r,300));
 console.log("transcript", JSON.stringify(await d.readTranscript(b.conversationId, 20)));
 console.log("w2", JSON.stringify((await d.status()).swarm.workers["w-b"].supervisor));
 console.log("bus", JSON.stringify(d.bus.inbox(b.id, {})));
+const conv2 = await d.harness.conversation(b.conversationId, BACKGROUND_CONTEXT);
+try { const r = await conv2.submit({ type: "input", content: "HELLO" }, BACKGROUND_CONTEXT); console.log("submit ok", JSON.stringify(r).slice(0,200)); d.harness.resume(); } catch (e) { console.log("submit err", e.message); }
+await new Promise(r=>setTimeout(r,400));
+console.log("transcript2", JSON.stringify(await d.readTranscript(b.conversationId, 20)));
 await d.close(); faux.unregister?.(); await rm(root,{recursive:true,force:true});
