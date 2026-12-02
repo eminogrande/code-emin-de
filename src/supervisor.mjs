@@ -20,6 +20,7 @@ export const NOISE_TOPICS = new Set(["SUPERVISOR_START", "SUPERVISOR_RESUME"]);
 export const DIGEST_MAX = 200;
 
 const DIGEST_TESTS_RE = /(\d+)\s+(?:tests?|passing|failing)/i;
+const DIGEST_OK_RE = /\bok\s+(\d+)/i;
 
 /**
  * ONE sanitized line for the root General chat: no goal, no pasted worker output.
@@ -27,7 +28,8 @@ const DIGEST_TESTS_RE = /(\d+)\s+(?:tests?|passing|failing)/i;
  */
 export function terminalDigest({ workerId = "worker", name = "worker", kind = "done", detail = "", summary } = {}) {
   const who = `worker ${workerId}`;
-  const tests = DIGEST_TESTS_RE.exec((summary?.tests || []).join(" "))?.[1];
+  const joined = (summary?.tests || []).join(" ");
+  const tests = DIGEST_TESTS_RE.exec(joined)?.[1] ?? DIGEST_OK_RE.exec(joined)?.[1];
   const line =
     kind === "done"
       ? `✓ ${name}: ${who} finished${tests ? ` (${tests} tests)` : ""} — details in that session`

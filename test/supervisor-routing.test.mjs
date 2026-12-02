@@ -118,7 +118,6 @@ test("terminal event: owner gets full detail, General gets one digest line, othe
     const aUsers = userTexts(await daemon.readTranscript(a.conversationId, 200));
     assert.deepEqual(aUsers, [], "non-owner project conversation stays empty");
 
-    console.log("DBG transcript", JSON.stringify(await daemon.readTranscript(b.conversationId, 60)));
     const digests = await digestEntries(daemon);
     assert.equal(digests.length, 1, "exactly one General digest");
     const line = digests[0].text.split("\n").slice(1).join("\n");
@@ -163,7 +162,6 @@ test("failure digest is a one-liner and dedupes to a single terminal delivery", 
     await daemon.supervisor.tick(); // second tick must not duplicate
     await sleep(300);
 
-    console.log("DBG transcript", JSON.stringify(await daemon.readTranscript(b.conversationId, 60)));
     const digests = await digestEntries(daemon);
     assert.equal(digests.length, 1, "one digest for one terminal event");
     assert.match(digests[0].text, /✗ beta-project: worker w-f failed \(401 invalid api key\) — details in that session/);
