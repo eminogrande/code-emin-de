@@ -125,7 +125,10 @@ test("terminal event: owner gets full detail, General gets one digest line, othe
     assert.ok(line.length <= DIGEST_MAX);
     assert.ok(!line.includes("GOAL-BRAVO"), "digest never pastes the full goal");
 
-    // General-owned worker still delivers its own full notice to root, no digest about itself.
+    // The digest submit makes root briefly busy, so the General-owned worker's own notice is deferred a tick.
+    // General-owned workers still get full detail and no digest about themselves.
+    await waitFor(async () => !(await daemon.harness.snapshot(LiveDoc, 1, BACKGROUND_CONTEXT))?.run, 20_000);
+    await daemon.supervisor.tick();
     await waitFor(async () => userTexts(await daemon.readTranscript(1, 200)).some((t) => t.includes("GOAL-GENERAL")));
     assert.equal((await digestEntries(daemon)).length, 1);
 
