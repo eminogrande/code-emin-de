@@ -126,7 +126,7 @@ test("terminal event: owner gets full detail, General gets one digest line, othe
     assert.ok(!line.includes("GOAL-BRAVO"), "digest never pastes the full goal");
 
     // General-owned worker still delivers its own full notice to root, no digest about itself.
-    assert.ok(userTexts(await daemon.readTranscript(1, 200)).some((t) => t.includes("GOAL-GENERAL")));
+    await waitFor(async () => userTexts(await daemon.readTranscript(1, 200)).some((t) => t.includes("GOAL-GENERAL")));
     assert.equal((await digestEntries(daemon)).length, 1);
 
     // No start/resume noise anywhere, in chats or on the bus.
