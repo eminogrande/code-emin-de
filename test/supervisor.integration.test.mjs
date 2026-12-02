@@ -63,15 +63,18 @@ test("integration: real harness auto-continues a turn_limit worker, then notifie
     assert.equal(w.supervisor.autoResumes, 1);
     assert.equal(w.goal, "GOAL-ALPHA build thing");
 
+    // Hybrid model: start/resume are durable-state only, never chat or bus noise.
     const lead = daemon.bus.inbox("lead");
     const topics = lead.map((m) => m.topic);
-    assert.ok(topics.includes("SUPERVISOR_START"));
-    assert.ok(topics.includes("SUPERVISOR_RESUME"));
-    assert.equal(topics.filter((t) => t === "SUPERVISOR_RESUME").length, 1, "no duplicate resume");
+    assert.ok(!topics.includes("SUPERVISOR_START"), "start is suppressed from the bus");
+    assert.ok(!topics.includes("SUPERVISOR_RESUME"), "resume is suppressed from the bus");
+    const workerTopics = daemon.bus.inbox("general").map((m) => m.topic);
+    assert.ok(!workerTopics.includes("SUPERVISOR_START") && !workerTopics.includes("SUPERVISOR_RESUME"));
+    // General-owned worker: one full terminal notice to root, no self-digest.
     assert.equal(topics.filter((t) => t === "WORKER_DONE").length, 1, "one terminal notification");
-    const resumeMsg = lead.find((m) => m.topic === "SUPERVISOR_RESUME");
-    assert.match(resumeMsg.body, /GOAL-ALPHA/);
-    assert.match(resumeMsg.body, /turn_limit/);
+    assert.equal(topics.filter((t) => t === "WORKER_DIGEST").length, 0);
+    // Resume detail survives in the durable record.
+    assert.equal(w.supervisor.lastFailure.reason, "turn_limit");
   } finally {
     await daemon.close();
     leadFaux.unregister?.();

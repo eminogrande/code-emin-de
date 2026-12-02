@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   createSupervisor,
   decideRecovery,
+  NOISE_TOPICS,
+  terminalDigest,
   failureKey,
   resumeNotice,
   summarizeTranscript,
@@ -25,7 +27,7 @@ function fakeWorld({ workers, liveByConv, transcriptByConv = {} }) {
       resumes.push({ workerId: worker.workerId, ...info });
       live[worker.convId] = { run: { turns: 1 } }; // resume starts a run
     },
-    notifyLead: async (topic, body) => lead.push({ topic, body }),
+    notify: async (worker, topic, body, meta) => lead.push({ workerId: worker.workerId, topic, body, meta }),
     now: () => clock.t,
     setTimer: () => 0,
     clearTimer: () => {},
@@ -61,6 +63,9 @@ test("1. turn_limit resumes with same goal + failure detail, context preserved (
   // start + resume notifications only, no duplicate start
   assert.deepEqual(w.lead.map((l) => l.topic), ["SUPERVISOR_START", "SUPERVISOR_RESUME"]);
   assert.match(w.lead[0].body, /Build slugify \+ tests/);
+  // the callback gets the worker record so the caller can route per owner
+  assert.equal(w.lead[0].workerId, "w-1");
+  assert.equal(w.lead[1].meta.kind, "resume");
 });
 
 test("2. bounded: stops after maxAutoResumes and notifies exhaustion once", async () => {
@@ -128,6 +133,7 @@ test("6. completed worker notifies lead once with commit/tests, never twice", as
   assert.equal(done.length, 1);
   assert.match(done[0].body, /commit: abc1234/);
   assert.match(done[0].body, /tests: /);
+  assert.equal(done[0].meta.kind, "done");
   assert.equal(w.state["w-1"].supervisor.status, "done");
 });
 
@@ -140,6 +146,8 @@ test("7. final failure message carries errors; summary + failureKey helpers", as
   await w.sup.tick();
   const failed = w.lead.find((l) => l.topic === "SUPERVISOR_FAILED");
   assert.match(failed.body, /errors: Error: ENOENT/);
+  assert.equal(failed.meta.kind, "failed");
+  assert.equal(failed.meta.detail, "boom");
   assert.match(failed.body, /not retried/);
 
   const s = summarizeTranscript([{ text: "deadbeef1 chore: x\nok 3 - a\nError: bad" }]);
@@ -148,4 +156,17 @@ test("7. final failure message carries errors; summary + failureKey helpers", as
   assert.deepEqual(s.errors, ["Error: bad"]);
   assert.equal(failureKey({ reason: "turn_limit", detail: "40 turns" }), "turn_limit|40 turns");
   assert.match(resumeNotice({ goal: "g" }, { detail: "d" }, 2), /AUTO-RESUME 2\/3/);
+});
+
+test("8. start/resume are declared noise topics; terminal topics carry a digestable summary", async () => {
+  assert.ok(NOISE_TOPICS.has("SUPERVISOR_START") && NOISE_TOPICS.has("SUPERVISOR_RESUME"));
+  assert.ok(!NOISE_TOPICS.has("WORKER_DONE") && !NOISE_TOPICS.has("SUPERVISOR_FAILED") && !NOISE_TOPICS.has("SUPERVISOR_EXHAUSTED"));
+  const w = fakeWorld({
+    workers: { "w-1": worker({ supervisor: { status: "supervising", autoResumes: 0, nextAt: 0, startedAnnounced: true, seenRun: true } }) },
+    liveByConv: { 7: {} },
+    transcriptByConv: { 7: [{ role: "toolResult", text: "ok 42 - focused tests" }] },
+  });
+  await w.sup.tick();
+  const done = w.lead.find((l) => l.topic === "WORKER_DONE");
+  assert.match(terminalDigest({ workerId: "w-1", name: "proj", kind: "done", summary: done.meta.summary }), /\(42 tests\)/);
 });
