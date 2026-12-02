@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { LiveDoc } from "@earendil-works/pi-durable";
 import { openSwarmDaemon, SwarmDoc } from "../src/daemon.mjs";
@@ -299,4 +299,30 @@ test("digest helper stays short, sanitized and bounded", () => {
   assert.equal(terminalDigest({ workerId: "w-1", name: "n", kind: "done", summary: { tests: ["171 passing"] } }), "✓ n: worker w-1 finished (171 tests) — details in that session");
   assert.equal(terminalDigest({ workerId: "w-1", name: "n", kind: "done" }), "✓ n: worker w-1 finished — details in that session");
   assert.match(terminalDigest({ workerId: "w-1", name: "n", kind: "exhausted", detail: "turn_limit" }), /exhausted \(turn_limit\)/);
+});
+
+test("ask_agent A->B and A->general stay unchanged (bus + target transcript)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "routing-ask-"));
+  let turn = 0;
+  const rt = runtime(root, () => {
+    turn += 1;
+    if (turn === 1) return fauxAssistantMessage(fauxToolCall("ask_agent", { target: "beta-agent", brief: "BRIEF-TO-B" }), { stopReason: "toolUse" });
+    if (turn === 2) return fauxAssistantMessage(fauxToolCall("ask_agent", { target: "general", brief: "BRIEF-TO-GENERAL" }), { stopReason: "toolUse" });
+    return fauxAssistantMessage("delegated. Verified: PASS (true)");
+  });
+  const daemon = await openSwarmDaemon(rt);
+  try {
+    const a = await daemon.createOrchestration("alpha-agent");
+    const b = await daemon.createOrchestration("beta-agent");
+    await daemon.chat("delegate-now", { wait: true, targetWorkerId: `orchestration:${a.id}` });
+    await waitFor(async () => userTexts(await daemon.readTranscript(b.conversationId, 100)).some((t) => t.includes("BRIEF-TO-B")));
+    await waitFor(async () => userTexts(await daemon.readTranscript(1, 100)).some((t) => t.includes("BRIEF-TO-GENERAL")));
+    assert.match(userTexts(await daemon.readTranscript(b.conversationId, 100)).find((t) => t.includes("BRIEF-TO-B")), new RegExp(`DELEGATED FROM ${a.id}`));
+    assert.ok(daemon.bus.inbox(b.id, {}).some((m) => m.topic === "AGENT_DELEGATE" && m.body === "BRIEF-TO-B"));
+    assert.ok(daemon.bus.inbox("general", {}).some((m) => m.topic === "AGENT_DELEGATE" && m.body === "BRIEF-TO-GENERAL"), "general target still uses its own id on the bus");
+  } finally {
+    await daemon.close();
+    rt.faux.unregister?.();
+    await rm(root, { recursive: true, force: true });
+  }
 });
