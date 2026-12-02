@@ -175,6 +175,21 @@ test("named orchestration switches conversation and scopes its workers", async (
   w.close();
 });
 
+test("worker card shows supervisor status and resume count compactly (no chat entries)", async () => {
+  const { w } = boot([], [
+    { id: "w-sup", name: "Retrying worker", role: "coder", state: "failed:turn_limit", mode: "recurring", everyMs: 60000, enabled: true, orchestrationId: "general", supervisorStatus: "resuming", autoResumes: 2 },
+    { id: "w-plain", name: "Plain worker", role: "coder", state: "running", orchestrationId: "general" },
+  ]);
+  await flush();
+  const card = w.document.querySelector('[data-id="w-sup"]');
+  assert.match(card.querySelector('.wsub').textContent, /↻2/);
+  assert.equal(card.dataset.supervisor, "resuming");
+  const plain = w.document.querySelector('[data-id="w-plain"]');
+  assert.doesNotMatch(plain.querySelector('.wsub').textContent, /↻/);
+  assert.equal(plain.dataset.supervisor, undefined);
+  w.close();
+});
+
 test("failed poll surfaces a real message when nothing is listed", async () => {
   const { w } = boot([]);
   await flush();

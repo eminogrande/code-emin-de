@@ -42,8 +42,20 @@ test("worker-meta: record exposes only public fields", () => {
     lastAction: null,
     skillIds: [],
     usedSkills: [],
+    supervisorStatus: null,
+    autoResumes: 0,
   });
   assert.ok(!("goal" in out));
+});
+
+test("worker-meta: supervisor status is whitelisted and resume count bounded (no goals/secrets)", () => {
+  const out = describeWorker({ workerId: "w-s", goal: "SECRET GOAL", supervisor: { status: "resuming", autoResumes: 2, lastFailure: { detail: "max turns" } } }, null);
+  assert.equal(out.supervisorStatus, "resuming");
+  assert.equal(out.autoResumes, 2);
+  assert.ok(!JSON.stringify(out).includes("SECRET GOAL"));
+  assert.equal(describeWorker({ workerId: "w-s", supervisor: { status: "weird free text" } }, null).supervisorStatus, null);
+  assert.equal(describeWorker({ workerId: "w-s", supervisor: { autoResumes: 999 } }, null).autoResumes, 99);
+  assert.equal(describeWorker({ workerId: "w-s", supervisor: { autoResumes: -3 } }, null).autoResumes, 0);
 });
 
 test("worker-meta: sorting puts running first then newest, stable by id", () => {

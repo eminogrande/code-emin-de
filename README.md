@@ -319,6 +319,8 @@ Agents discover and delegate across domains via `list_agents` and `ask_agent`. T
 
 **Chat-centric orchestration:** worker and job creation lives in the main chat — the Lead's `spawn_worker` and the daemon orchestration-worker tools create one-shot workers and recurring jobs from a normal message, so there is no creation form in the UI. **Normal Enter while General is busy starts an independent background task and returns its result to the same chat; Ctrl/Cmd+S steers the active turn instead.** There is no software worker-count cap, and archived or finished workers never block new tasks. Practical concurrency is bounded only by VPS memory, provider quotas, and spend. The right sidebar (`Active Jobs`) is a pure read/manage view of that repo's running workers, recurring jobs (with per-card skill badges + inline picker) and the archived drawer. Skills are selected exclusively via the left `Skills` panel checkboxes; there is no chip bar above the composer.
 
+**Notification routing (hybrid, WHY):** a busy swarm drowns in `SUPERVISOR_START`/`SUPERVISOR_RESUME` chat entries, while real outcomes get lost. Start and resume are now durable-state only (right-panel status, never a chat or bus message). A worker's terminal event (`done`/`failed`/`exhausted`) goes in full detail to its **owning** conversation, and only when that conversation is idle; a busy owner gets only its own bus message and is never interrupted. General additionally receives exactly one ≤200-character digest line per terminal event of a project worker (`✓ nuri-website: worker w-x finished (168 tests) — details in that session`), submitted only when General is idle and otherwise sent bus-only to the Lead. Unknown owner ids fail closed instead of falling back into the General chat. The right panel shows the sanitized supervisor status plus a compact `↻n` resume counter (`src/supervisor.mjs`, `src/worker-meta.mjs`).
+
 **Recommended workflow:** use General as the dispatcher and main control chat, with background workers for related or small independent tasks. Use a separate named orchestrator for each independent repo or long-running objective that needs its own durable context, working directory, and worker history. Do not create a new session for every tiny task, and do not force every project through one always-busy mega-orchestrator.
 
 - **One task:** a persistent worker conversation runs immediately and remains available for `Run now`.
@@ -487,7 +489,7 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 - `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`) + PaymentRequired Router health probe
 - `src/models.mjs` — Single-endpoint PaymentRequired Router catalog, fixed orchestrator roster, worker selection, and router-only failover
 - `src/prompts.mjs` & `config/APPEND_SYSTEM.md` — 486-byte V3 prompt floor, Verbatim Spec Rule, and per-role instructions
-- `src/supervisor.mjs` — Bounded `turn_limit` auto-resume supervisor (never retries auth/billing/policy errors)
+- `src/supervisor.mjs` — Bounded `turn_limit` auto-resume supervisor (never retries auth/billing/policy errors) + owner-routed terminal notifications with the General one-line digest
 - `src/bus.mjs` — Zero-dependency `node:sqlite` FTS5 cross-agent message bus with broadcast ack isolation
 - `src/optmem.mjs` & `src/memo` — Durable cross-session memory with auto-`nap` drain (Lead-only writer)
 - `src/triage.mjs` — System-1 watcher & prompt router (`jev-latest` with deterministic offline fallback)
