@@ -27,6 +27,20 @@ export function workerState(live) {
   return reason === "turn_limit" ? FAILED_TURN_LIMIT : "failed";
 }
 
+/** Whitelisted supervisor status (never free text): the right panel shows it, chats stay quiet. */
+export const SUPERVISOR_STATUSES = Object.freeze(["supervising", "resuming", "done", "terminal", "exhausted"]);
+
+export function supervisorStatus(worker) {
+  const s = String(worker?.supervisor?.status || "");
+  return SUPERVISOR_STATUSES.includes(s) ? s : null;
+}
+
+/** Bounded auto-resume counter for the compact `↻n` badge. */
+export function autoResumeCount(worker) {
+  const n = Number(worker?.supervisor?.autoResumes);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 99) : 0;
+}
+
 /** Public record for one worker (no goal/prompts/internals). */
 export function describeWorker(worker, live) {
   const out = {
@@ -46,6 +60,8 @@ export function describeWorker(worker, live) {
     lastAction: worker.lastAction ? String(worker.lastAction).slice(0, 80) : null,
     skillIds: normalizeSkillIds(worker.skillIds),
     usedSkills: dedupeSlugs([...(worker.skillIds || []), ...(worker.usedSkills || [])]),
+    supervisorStatus: supervisorStatus(worker),
+    autoResumes: autoResumeCount(worker),
   };
   if (worker.modelId) out.model = String(worker.modelId);
   return out;

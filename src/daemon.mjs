@@ -45,7 +45,7 @@ import {
 } from "./orchestrations.mjs";
 import { ROLE_INSTRUCTIONS } from "./prompts.mjs";
 import { classifyUserPrompt, triageWatcherEvent } from "./triage.mjs";
-import { createSupervisor, SUPERVISOR_DEFAULTS } from "./supervisor.mjs";
+import { createSupervisor, NOISE_TOPICS, SUPERVISOR_DEFAULTS, terminalDigest } from "./supervisor.mjs";
 import { describeWorker, sortWorkers } from "./worker-meta.mjs";
 import { createSkillStore, formatPinnedSkills, formatSkillIndex } from "./skills.mjs";
 import { createX402Store, formatX402ToolIndex } from "./x402.mjs";
@@ -1567,12 +1567,36 @@ export async function openSwarmDaemon({
       harness.resume();
       return true;
     },
-    notifyLead: async (topic, body) => {
-      bus.send({ from: "supervisor", to: "lead", topic, body });
-      // Wake idle lead only; a busy lead gets the bus message and is never interrupted.
-      const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
-      if (live?.run) return;
-      await lead.submit({ type: "input", content: `[BUS ${topic}]\n${body}` }, BACKGROUND_CONTEXT);
+    notify: async (worker, topic, body, meta = {}) => {
+      // Start/resume noise never enters a chat or the bus: only the durable worker patch matters.
+      if (NOISE_TOPICS.has(topic)) return;
+      const ownerId = String(worker.orchestrationId || DEFAULT_ORCHESTRATION_ID);
+      const general = ownerId === DEFAULT_ORCHESTRATION_ID;
+      const snap = general ? null : await harness.snapshot(SwarmDoc, BACKGROUND_CONTEXT).catch(() => null);
+      const orch = general ? null : snap?.orchestrations?.[ownerId];
+      // Fail closed: an unknown named owner never falls back to the root chat.
+      if (!general && !orch?.convId) {
+        console.warn(`[supervisor] unknown orchestration ${ownerId} for ${worker.workerId}: right-panel status only`);
+        return;
+      }
+      const ownerConvId = general ? ROOT_CONVERSATION_ID : orch.convId;
+      bus.send({ from: "supervisor", to: general ? "lead" : ownerId, topic, body });
+      // Full detail: owning conversation only, and only when it is idle (never interrupt a run).
+      const ownerLive = await harness.snapshot(LiveDoc, ownerConvId, BACKGROUND_CONTEXT).catch(() => null);
+      if (!ownerLive?.run) {
+        const conv = ownerConvId === ROOT_CONVERSATION_ID ? lead : await harness.conversation(ownerConvId, BACKGROUND_CONTEXT);
+        if (conv) {
+          await conv.submit({ type: "input", content: `[BUS ${topic}]\n${body}` }, BACKGROUND_CONTEXT);
+          harness.resume();
+        }
+      }
+      // General keeps only one digest line; root busy -> bus-only digest for the Lead.
+      if (general) return;
+      const digest = terminalDigest({ workerId: worker.workerId, name: orch.name || ownerId, kind: meta.kind, detail: meta.detail, summary: meta.summary });
+      bus.send({ from: "supervisor", to: "lead", topic: "WORKER_DIGEST", body: digest });
+      const rootLive = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT).catch(() => null);
+      if (rootLive?.run) return;
+      await lead.submit({ type: "input", content: `[BUS WORKER_DIGEST]\n${digest}` }, BACKGROUND_CONTEXT);
       harness.resume();
     },
   });

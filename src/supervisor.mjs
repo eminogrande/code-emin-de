@@ -13,6 +13,31 @@ export const RETRYABLE = new Set(["turn_limit"]);
 /** Shown when neither the worker record nor its transcript carries the task brief. Never a blank Goal. */
 export const UNKNOWN_GOAL = "Task unavailable";
 
+/** Topics that are pure noise for chats: durable state patches still land, nothing is delivered. */
+export const NOISE_TOPICS = new Set(["SUPERVISOR_START", "SUPERVISOR_RESUME"]);
+
+/** Hard cap for the one-line General digest. */
+export const DIGEST_MAX = 200;
+
+const DIGEST_TESTS_RE = /(\d+)\s+(?:tests?|passing|failing)/i;
+
+/**
+ * ONE sanitized line for the root General chat: no goal, no pasted worker output.
+ * Detail always stays in the owning session.
+ */
+export function terminalDigest({ workerId = "worker", name = "worker", kind = "done", detail = "", summary } = {}) {
+  const who = `worker ${workerId}`;
+  const tests = DIGEST_TESTS_RE.exec((summary?.tests || []).join(" "))?.[1];
+  const line =
+    kind === "done"
+      ? `✓ ${name}: ${who} finished${tests ? ` (${tests} tests)` : ""} — details in that session`
+      : kind === "exhausted"
+        ? `✗ ${name}: ${who} exhausted (${detail || "turn_limit"}) — details in that session`
+        : `✗ ${name}: ${who} failed (${detail || "failed"}) — details in that session`;
+  const flat = line.replace(/\s+/g, " ").trim();
+  return flat.length > DIGEST_MAX ? `${flat.slice(0, DIGEST_MAX - 1)}…` : flat;
+}
+
 const COMMIT_RE = /^[0-9a-f]{7,40}\b.*/i;
 const TEST_RE = /\b(\d+ (?:tests?|passing|failing)|ok \d+|Verified:\s*PASS.*|not ok \d+.*)/i;
 const ERROR_RE = /\b(error|Error|ERR_|exception|failed|FAIL)\b/;
@@ -82,6 +107,7 @@ export function createSupervisor({
   live,
   patch,
   resumeWorker,
+  notify,
   notifyLead,
   transcript = async () => [],
   now = () => Date.now(),
@@ -97,16 +123,24 @@ export function createSupervisor({
   let timer = null;
   let ticking = false;
 
-  const lead = (topic, body) => notifyLead(topic, body).catch(() => {});
+  // `notify(worker, topic, body, meta)` lets the caller route per owner (chat vs. bus vs. digest).
+  // `notifyLead(topic, body)` stays supported for simple callers.
+  const deliver = (worker, topic, body, meta = {}) => {
+    try {
+      return Promise.resolve(notify ? notify(worker, topic, body, meta) : notifyLead?.(topic, body, meta)).catch(() => {});
+    } catch {
+      return Promise.resolve();
+    }
+  };
 
   /** One notification per (topic, key) per worker, however often the tick repeats. */
-  async function leadOnce(worker, topic, key, body) {
+  async function notifyOnce(worker, topic, key, body, meta = {}) {
     const notified = (worker.supervisor || {}).notified || {};
     if (notified[topic] === key) return;
     await patch(worker.workerId, (w) => {
       w.supervisor = { ...(w.supervisor || {}), notified: { ...((w.supervisor || {}).notified || {}), [topic]: key } };
     });
-    await lead(topic, body);
+    await deliver(worker, topic, body, meta);
   }
 
   /** Never blank: worker goal -> initial task brief in the transcript -> `Task unavailable`. */
@@ -123,7 +157,8 @@ export function createSupervisor({
     await patch(worker.workerId, (w) => {
       w.supervisor = { ...(w.supervisor || {}), startedAnnounced: true, status: "supervising", nextAt: now() + o.backoffMs };
     });
-    await lead(
+    await deliver(
+      worker,
       "SUPERVISOR_START",
       `[supervisor] supervising ${worker.workerId} (${worker.role}) — max ${o.maxAutoResumes} auto-resumes, ${o.backoffMs}ms backoff.\nGoal: ${await goalText(worker, entries)}`,
     );
@@ -155,11 +190,12 @@ export function createSupervisor({
         status: "resuming",
       };
     });
-    await leadOnce(
+    await notifyOnce(
       worker,
       "SUPERVISOR_RESUME",
       `${attempt}|${failureKey(failure)}`,
       `[supervisor] auto-resume ${attempt}/${o.maxAutoResumes} for ${worker.workerId} after ${failure.reason} (${failure.detail || "no detail"}).\nGoal: ${await goalText(worker, entries)}`,
+      { kind: "resume", detail: failure.detail || failure.reason },
     );
   }
 
@@ -173,11 +209,12 @@ export function createSupervisor({
         lastFailure: { reason: failure.reason, detail: failure.detail || "", at: now() },
       };
     });
-    await leadOnce(
+    await notifyOnce(
       worker,
       "SUPERVISOR_EXHAUSTED",
       failureKey(failure),
       `[supervisor] EXHAUSTED ${worker.workerId} after ${o.maxAutoResumes} auto-resumes (${failure.reason}: ${failure.detail || "no detail"}). Needs attention.\nGoal: ${await goalText(worker, entries)}${formatSummary(summary)}`,
+      { kind: "exhausted", detail: failure.detail || failure.reason, summary },
     );
   }
 
@@ -191,11 +228,12 @@ export function createSupervisor({
         lastFailure: { reason: failure.reason, detail: failure.detail || "", at: now() },
       };
     });
-    await leadOnce(
+    await notifyOnce(
       worker,
       "SUPERVISOR_FAILED",
       failureKey(failure),
       `[supervisor] FAILED ${worker.workerId} (${failure.reason}: ${failure.detail || "no detail"}; not retried).\nGoal: ${await goalText(worker, entries)}${formatSummary(summary)}`,
+      { kind: "failed", detail: failure.detail || failure.reason, summary },
     );
   }
 
@@ -207,9 +245,12 @@ export function createSupervisor({
     await patch(worker.workerId, (w) => {
       w.supervisor = { ...(w.supervisor || {}), status: "done", doneAnnounced: true };
     });
-    await lead(
+    const summary = summarizeTranscript(entries);
+    await deliver(
+      worker,
       "WORKER_DONE",
-      `[supervisor] ${worker.workerId} (${worker.role}) finished after ${sup.autoResumes || 0} auto-resume(s).${formatSummary(summarizeTranscript(entries))}`,
+      `[supervisor] ${worker.workerId} (${worker.role}) finished after ${sup.autoResumes || 0} auto-resume(s).${formatSummary(summary)}`,
+      { kind: "done", summary },
     );
   }
 

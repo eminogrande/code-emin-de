@@ -1389,9 +1389,12 @@ function fillList(ul, list, withDot) {
     li.className = 'wk s-' + stateKey(w.state);
     li.querySelector('.wrole').textContent = w.name || ((w.role || 'worker') + ' · ' + w.id);
     const schedule = w.mode === 'recurring' ? ' · every ' + Math.round((w.everyMs || 0) / 60000) + 'm' : ' · once';
+    const resumes = Number(w.autoResumes) > 0 ? ' · ↻' + Math.min(Number(w.autoResumes), 99) : '';
     li.querySelector('.wsub').textContent =
-      (w.enabled === false ? 'paused' : (STATE_LABEL[w.state] || String(w.state || 'idle'))) + schedule + ' · ' + (w.runCount || 0) + ' runs';
+      (w.enabled === false ? 'paused' : (STATE_LABEL[w.state] || String(w.state || 'idle'))) + schedule + resumes + ' · ' + (w.runCount || 0) + ' runs';
     li.querySelector('.werr').textContent = w.lastError ? String(w.lastError).slice(0, 120) : '';
+    if (w.supervisorStatus) li.dataset.supervisor = String(w.supervisorStatus);
+    else delete li.dataset.supervisor;
     applyWorkerSkills(li, w);
     applyWorkerCot(li, w);
     const runBtn = li.querySelector('[data-worker-action="run"]');
