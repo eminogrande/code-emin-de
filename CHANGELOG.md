@@ -7,11 +7,17 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-12-11 deferred MCP client bridge)
+
+- **External MCP tools (`src/mcp-client.mjs`, `src/daemon.mjs`):** added official-SDK HTTP and stdio clients with paginated discovery, collision-safe namespaced tools, bounded text results, per-server failure isolation, and clean shutdown. Remote tools use their original input schemas and remain deferred until the built-in `tool_search` loads them, avoiding schema cost on every prompt.
+- **Role-scoped access:** optional `<dataDir>/mcp.json` or `SWARM_MCP_SERVERS` configures servers. Every service defaults to the master Lead only; explicit `roles` can grant access to orchestrators or other roles. No external service, wallet configuration, payment policy, or paid call is included.
+- **Coverage:** `test/mcp-client.test.mjs` proves discovery, forwarding, errors, truncation, collisions, shutdown, real stdio and HTTP transports, and daemon role isolation. Full suite: **117 passed, 0 failed, 1 skipped** (live Router credential not set).
+
 ### Features & Fixes (2026-12-11 CLI-only slim-down)
 
 - **Removed the browser stack and built-in payment store:** deleted web chat, passkey login, image uploads, Markdown/Mermaid rendering, the old wallet/x402 module and tools, their socket routes and guard, and the browser Click-to-Sign bridge. The `swarm-web` service, Caddy configuration, related operations scripts, obsolete environment settings, and browser-only tests are removed too. Existing conversations still replace legacy image payloads with text markers before replay.
 - **Kept the CLI control plane:** the Unix-socket CLI, daemon, orchestrators, workers, durable cron, skills, OptMem, hooks, and stdio MCP server remain. Direct Nuri-card SSH stays independent of the deleted browser bridge. The deploy health check now calls the daemon's socket-only `/healthz` instead of merely checking that its socket file exists.
-- **Reduced dependencies and synchronized docs:** removed DOMPurify, highlight.js, Marked, and Mermaid, reducing the lockfile by 137 packages. README and architecture describe the CLI-only system and explicitly note that a daemon-side MCP client bridge is not implemented. Historical benchmark episodes remain receipts for the former UI.
+- **Reduced dependencies and synchronized docs:** removed DOMPurify, highlight.js, Marked, and Mermaid, reducing the lockfile by 137 packages. README and architecture describe the CLI-only system. Historical benchmark episodes remain receipts for the former UI.
 - **Coverage:** added `test/slim.test.mjs` for preserved CLI health, removed wallet routes, rejected image uploads, and absent payment hooks. Updated the smartcard smoke assertion for the current V12 prompt. Full suite: **106 passed, 0 failed, 1 skipped** (live Router credential not set).
 
 ### Features & Fixes (2026-11-30 hybrid notification routing)

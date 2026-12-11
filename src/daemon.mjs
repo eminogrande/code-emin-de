@@ -26,10 +26,12 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { openAgentBus } from "./bus.mjs";
 import { handleDeterministicCommand, probeProviderHealth } from "./commands.mjs";
 import { createBuiltinGuardHooks, HookRegistry } from "./hooks.mjs";
 import { createOpenModels, listWorkerModelChoices, refreshModelCatalog, resolveWorkerModelChoice, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
+import { connectMcpServers } from "./mcp-client.mjs";
 import { createOptMem } from "./optmem.mjs";
 import {
   AGENT_PRESETS,
@@ -131,8 +133,10 @@ export function summarizeLiveProgress(live) {
   };
 }
 
-function roleToolSet(role, preset) {
-  return roleToolNames(role, preset).map((name) => ({ name }));
+function roleToolSet(role, preset, mcpNames = []) {
+  const names = roleToolNames(role, preset);
+  if (mcpNames.length) names.push("tool_search", ...mcpNames);
+  return names.map((name) => ({ name }));
 }
 
 function roleToolNames(role, preset = "custom") {
@@ -283,11 +287,34 @@ export async function openSwarmDaemon({
   onReport,
   hooks: customHooks = [],
   probeCredits = probeProviderHealth,
+  mcpServers,
+  mcpOptions = {},
 } = {}) {
   const supervisorOpts = { ...SUPERVISOR_DEFAULTS, ...supervisorOverride };
   if (!dataDir || !workspaceDir) throw new Error("openSwarmDaemon requires dataDir and workspaceDir");
   await mkdir(dataDir, { recursive: true });
   await mkdir(workspaceDir, { recursive: true });
+
+  let mcpServerConfigs = mcpServers;
+  if (mcpServerConfigs === undefined) {
+    const raw = process.env.SWARM_MCP_SERVERS || await readFile(join(dataDir, "mcp.json"), "utf8").catch(() => "");
+    mcpServerConfigs = raw.trim() ? JSON.parse(raw) : [];
+  }
+  if (!Array.isArray(mcpServerConfigs)) throw new Error("MCP servers must be an array");
+  const mcpRoles = new Set(["lead", "orchestrator", "coder", "reviewer", "planner", "support", "social", "watcher", "btw"]);
+  for (const server of mcpServerConfigs) {
+    if (server?.roles !== undefined && (!Array.isArray(server.roles) || server.roles.some((role) => !mcpRoles.has(role)))) {
+      throw new Error(`Invalid MCP roles for server ${server?.id || "unknown"}`);
+    }
+  }
+  const { tools: mcpTools, bindings: mcpBindings, errors: mcpErrors, close: closeMcp } = await connectMcpServers(mcpServerConfigs, mcpOptions);
+  const mcpRolesByServer = new Map();
+  for (const server of mcpServerConfigs) {
+    const id = typeof server?.id === "string" ? server.id.trim() : "";
+    if (id && !mcpRolesByServer.has(id)) mcpRolesByServer.set(id, new Set(server.roles || ["lead"]));
+  }
+  const mcpNamesFor = (role) => mcpBindings.filter((binding) => mcpRolesByServer.get(binding.serverId)?.has(role)).map((binding) => binding.name);
+  const toolSetFor = (role, preset = "custom") => roleToolSet(role, preset, mcpNamesFor(role));
 
   const dbPath = join(dataDir, "durable.sqlite");
   const busPath = join(dataDir, "bus.sqlite");
@@ -452,7 +479,7 @@ export async function openSwarmDaemon({
                 thinkingLevel: ROLE_THINKING[role] || "low",
                 cwd: workspaceDir,
                 maxTurns: 6,
-                tools: roleToolSet(role),
+                tools: toolSetFor(role),
                 instructions: ROLE_INSTRUCTIONS[role],
               });
               const rDoc = await tx.doc(RoleMetaDoc, convId);
@@ -732,7 +759,7 @@ export async function openSwarmDaemon({
         thinkingLevel: "max",
         cwd: args.cwd || workspaceDir,
         maxTurns: 20,
-        tools: roleToolSet("orchestrator", args.preset),
+        tools: toolSetFor("orchestrator", args.preset),
         instructions: initialInstructions,
       });
       const meta = await tx.doc(RoleMetaDoc, convId);
@@ -829,7 +856,7 @@ export async function openSwarmDaemon({
         thinkingLevel: "max",
         cwd: args.cwd || workspaceDir,
         maxTurns: 20,
-        tools: roleToolSet("orchestrator", args.preset),
+        tools: toolSetFor("orchestrator", args.preset),
         instructions: updatedInstructions,
       });
       const meta = await tx.doc(RoleMetaDoc, existing.convId);
@@ -897,7 +924,7 @@ export async function openSwarmDaemon({
         thinkingLevel: args.mode === "recurring" ? (ROLE_THINKING.watcher || "low") : (ROLE_THINKING[args.role] || "low"),
         cwd: targetCwd,
         maxTurns: args.role === "coder" ? 40 : 16,
-        tools: roleToolSet(args.role),
+        tools: toolSetFor(args.role),
         instructions: ROLE_INSTRUCTIONS[args.role] || ROLE_INSTRUCTIONS.coder,
       });
       const meta = await tx.doc(RoleMetaDoc, convId);
@@ -977,7 +1004,7 @@ export async function openSwarmDaemon({
           thinkingLevel: ROLE_THINKING[role] || "low",
           cwd: targetCwd,
           maxTurns: role === "coder" ? 40 : 16,
-          tools: roleToolSet(role),
+          tools: toolSetFor(role),
           instructions: ROLE_INSTRUCTIONS[role] || ROLE_INSTRUCTIONS.coder,
         });
         const rDoc = await tx.doc(RoleMetaDoc, convId);
@@ -1050,7 +1077,7 @@ export async function openSwarmDaemon({
           thinkingLevel: "max",
           cwd: workspaceDir,
           maxTurns: 8,
-          tools: roleToolSet("reviewer"),
+          tools: toolSetFor("reviewer"),
           instructions: ROLE_INSTRUCTIONS.reviewer,
         });
         const rDoc = await tx.doc(RoleMetaDoc, convId);
@@ -1602,6 +1629,8 @@ export async function openSwarmDaemon({
       listSkillsTool,
       loadSkillTool,
       scheduleForeverTool,
+      ...(mcpTools.length ? [createToolSearchTool()] : []),
+      ...mcpTools,
     ],
     hooks: [
       hook(ToolTask, {
@@ -1667,7 +1696,7 @@ export async function openSwarmDaemon({
       thinkingLevel: "max",
       cwd: workspaceDir,
       maxTurns: 16,
-      tools: roleToolSet("lead"),
+      tools: toolSetFor("lead"),
       instructions: initialLeadInstructions,
     },
   });
@@ -1677,7 +1706,7 @@ export async function openSwarmDaemon({
       thinkingLevel: "max",
       cwd: workspaceDir,
       maxTurns: 16,
-      tools: roleToolSet("lead"),
+      tools: toolSetFor("lead"),
       instructions: initialLeadInstructions,
     });
     const rDoc = await tx.doc(RoleMetaDoc, lead.id);
@@ -1709,7 +1738,7 @@ export async function openSwarmDaemon({
         await configure(tx, o.convId, {
           model: chosenModel,
           thinkingLevel: "max",
-          tools: roleToolSet("orchestrator", o.preset || "custom"),
+          tools: toolSetFor("orchestrator", o.preset || "custom"),
           instructions: full,
         });
         const doc = await tx.doc(SwarmDoc);
@@ -1736,7 +1765,7 @@ export async function openSwarmDaemon({
           thinkingLevel: "low",
           cwd: workspaceDir,
           maxTurns: 6,
-          tools: roleToolSet("btw"),
+          tools: toolSetFor("btw"),
           instructions: ROLE_INSTRUCTIONS.btw,
         },
       },
@@ -1793,6 +1822,7 @@ export async function openSwarmDaemon({
     void refreshModels().catch(() => {});
     return {
       swarm: swarm ?? { workers: {}, drafts: {}, alerts: [], cronJobs: {} },
+      mcp: { tools: mcpBindings, errors: mcpErrors },
       liveTasks: inspection.tasks.length,
       pendingSubmissions: inspection.submissions.length,
       lead: {
@@ -1879,6 +1909,7 @@ export async function openSwarmDaemon({
     hooks: hookRegistry,
     supervisor,
     optmem,
+    mcp: { tools: mcpBindings, errors: mcpErrors },
     workspaceDir,
     dataDir,
 
@@ -2038,7 +2069,7 @@ export async function openSwarmDaemon({
               thinkingLevel: ROLE_THINKING.coder || "low",
               cwd: workspaceDir,
               maxTurns: 40,
-              tools: roleToolSet("coder"),
+              tools: toolSetFor("coder"),
               instructions: ROLE_INSTRUCTIONS.coder,
             });
             const meta = await tx.doc(RoleMetaDoc, convId);
@@ -2243,6 +2274,7 @@ export async function openSwarmDaemon({
       try {
         await harness.close(BACKGROUND_CONTEXT);
       } finally {
+        await closeMcp();
         bus.close();
       }
     },

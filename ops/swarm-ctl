@@ -19,7 +19,7 @@ check_all() {
   for f in "$REPO"/src/*.mjs; do
     node --no-warnings --check "$f"
   done
-  run_swarm "cd '$REPO' && node --no-warnings --test test/optmem.test.mjs"
+  run_swarm "cd '$REPO' && node --no-warnings --test test/optmem.test.mjs test/mcp-client.test.mjs"
 }
 
 # Guarantee zero secrets / SQLite / keys ever get staged
@@ -75,7 +75,7 @@ case "${1:-}" in
     systemctl daemon-reload
     backup_to_github "$MSG"
     NEW_SHA=$(run_swarm "cd '$REPO' && git rev-parse --short HEAD")
-    if echo "$TOUCHED" | grep -qE 'src/(daemon|supervisor|models|prompts|triage|bus|optmem|cli|reinforce)\.|ops/swarmd\.service'; then
+    if echo "$TOUCHED" | grep -qE 'src/(daemon|supervisor|models|prompts|triage|bus|optmem|cli|mcp-client|reinforce)\.|ops/swarmd\.service'; then
       # Coalesce background daemon restarts via pidfile so parallel apply calls don't double-restart
       nohup bash -c '
         exec 8>/run/swarmd-restart.lock

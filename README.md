@@ -408,7 +408,7 @@ The provider path is machine-specific (`ops/ssh-pcsc-sk-provider.c` builds it). 
 Kimi Code/Desktop → stdio MCP → ssh swarm-host → curl --unix-socket /home/swarm/.pi-durable/swarm.sock → Pi Durable daemon
 ```
 
-`SWARM_MCP_SSH_HOST` overrides `swarm-host`; `SWARM_MCP_SOCKET` overrides the socket path. Direct dependencies are `@modelcontextprotocol/sdk@1.32.2` and `zod@4.6.7`. This exposes the same daemon data as the `swarm` CLI, with no duplicate control plane, new approval layer, public port, or bearer token. The repository ships the MCP **server** adapter only; no MCP client bridge into the daemon is included.
+`SWARM_MCP_SSH_HOST` overrides `swarm-host`; `SWARM_MCP_SOCKET` overrides the socket path. Direct dependencies are `@modelcontextprotocol/sdk@1.32.2` and `zod@4.6.7`. This exposes the same daemon data as the `swarm` CLI, with no duplicate control plane, new approval layer, public port, or bearer token. The MCP server adapter and the daemon's MCP client bridge are separate components.
 
 | Tool | Inputs and defaults | Purpose |
 | :--- | :--- | :--- |
@@ -449,6 +449,30 @@ ssh swarm-host 'curl -fsS --unix-socket /home/swarm/.pi-durable/swarm.sock http:
 ```
 
 The SSH check uses the same direct Nuri-card path as the CLI and requires the physical card. There is no public HTTP health endpoint; the socket check is the only liveness probe.
+
+### Daemon-side MCP clients (`src/mcp-client.mjs`)
+
+The daemon can also connect to external HTTP or stdio MCP servers. Configure an optional JSON array in `<dataDir>/mcp.json`, or set `SWARM_MCP_SERVERS` to the same JSON. No external server is configured by default. Keep the file mode `0600` when it contains credentials.
+
+```json
+[
+  {
+    "id": "remote-service",
+    "url": "https://service.example/mcp",
+    "headers": { "Authorization": "Bearer replace-me" }
+  },
+  {
+    "id": "local-service",
+    "command": "node",
+    "args": ["/absolute/path/to/server.mjs"],
+    "roles": ["lead", "orchestrator"]
+  }
+]
+```
+
+Remote tools are deferred: agents see only the built-in `tool_search` until they search for a relevant tool, so schemas do not inflate every prompt. Tool names are namespaced by server, calls return bounded text, one unavailable server does not block the others, and daemon shutdown closes every connection. Access defaults to the master Lead only. Add `roles` only for services an orchestrator or another role should receive; leave wallet-style services unset to keep them master-only. No payment guard, service configuration, or paid call is included.
+
+Tests: `test/mcp-client.test.mjs` uses real in-memory, stdio, and HTTP MCP servers, plus a daemon integration check for role isolation.
 
 ### Unix Socket HTTP RPC Endpoints (`swarm.sock`)
 
@@ -491,7 +515,8 @@ The SSH check uses the same direct Nuri-card path as the CLI and requires the ph
 - `src/bus.mjs` — Zero-dependency `node:sqlite` FTS5 cross-agent message bus with broadcast ack isolation
 - `src/optmem.mjs` & `src/memo` — Durable cross-session memory with auto-`nap` drain (Lead-only writer)
 - `src/triage.mjs` — System-1 watcher & prompt router (`k3.1-pro` through the router with deterministic offline fallback)
-- `src/swarm-mcp.mjs` — Stdio MCP server adapter that reaches the same Unix socket over SSH; server only, no client bridge
+- `src/swarm-mcp.mjs` — Stdio MCP server adapter that reaches the same Unix socket over SSH
+- `src/mcp-client.mjs` — Deferred, role-scoped HTTP and stdio MCP client bridge with bounded results
 - `src/reinforce.mjs` & `src/harness-bench.mjs` — Reproducible Docker `/reinforce` and cross-harness benchmark harnesses
 
 ### Documentation & Benchmark Receipts (`docs/`)
@@ -514,8 +539,8 @@ This CLI-only tree is the deployment source of truth; use Git history for the ex
 
 - **Tests:** run `npm test` or the offline loop in [Run the Full Unit & Integration Test Suite](#run-the-full-unit--integration-test-suite). `test/slim.test.mjs` pins the surviving socket routes and the removal of wallet, x402, and image APIs; `test/ssh-smartcard.test.mjs` pins direct Nuri-card SSH.
 - **Deployment model:** `swarmd` is the only service, bound to the `0600` Unix socket. There is no `swarm-web`, Caddy site, browser session, or public health endpoint.
-- **MCP:** the `emin-swarm` stdio server reads the same socket over direct Nuri-card SSH and is covered by `test/swarm-mcp.test.mjs`. No MCP client bridge into the daemon exists.
+- **MCP:** the `emin-swarm` stdio server reads the same socket over direct Nuri-card SSH. The separate client bridge discovers deferred external tools for configured roles; no external service is configured by default.
 - **External benchmark:** Harbor oracle passed **5/5** with mean reward `1.000`. Real Emin Swarm `write-compressor` attempts returned **reward `0.000`** after Lead `turn_limit`; the adapter works, but the model baseline has not solved that task. See [`docs/TERMINAL_BENCHMARK_emin-swarm.md`](docs/TERMINAL_BENCHMARK_emin-swarm.md).
 - **Deployment backup:** pre-existing VPS changes are preserved in Git stashes `pre-49a2abc-backup-root` and `pre-49a2abc-backup`. No reset, force-push, or deletion was used.
 - **Dependencies:** model credentials are not committed; Harbor receives them through an agent-owned `0600` file inside each isolated container. `jsdom` remains only for the historical UI benchmark adapters in `src/harness-bench.mjs`; `swarmd` needs no browser assets.
-- **Known remaining work:** the first model baseline needs a shorter deterministic smoke and measured prompt/Lead improvements. A daemon-side MCP client bridge is not implemented.
+- **Known remaining work:** the first model baseline needs a shorter deterministic smoke and measured prompt/Lead improvements. External MCP services still need explicit configuration before use.

@@ -41,7 +41,13 @@ The adapter reuses the exact socket contract used by the `swarm` CLI: `GET /stat
 
 The socket remains `0600`; MCP adds no daemon or public TCP port, bearer token, or approval layer. Existing SSH access and prompt-as-authorization remain the security boundary. `orchestration:general` resolves to the General Lead. Cancellation skips aborted queued requests and terminates active request process groups; final tool results are bounded to 4 MiB.
 
-**Scope:** the repository ships the MCP **server** adapter only. No MCP client bridge into the daemon is implemented, and none should be assumed from these docs.
+**Scope:** this section describes the MCP **server** adapter. The daemon's separate MCP client bridge is below; neither component implies the other.
+
+## 1.3 Deferred MCP Client Bridge (`src/mcp-client.mjs`)
+
+The daemon reads an optional server array from `<dataDir>/mcp.json` or `SWARM_MCP_SERVERS`. HTTP entries use `StreamableHTTPClientTransport`; stdio entries use `StdioClientTransport`. Each remote tool becomes a namespaced pi-durable tool with its original input schema, `deferred: true`, and `replay: "unsafe"` because external calls may mutate state or cost money.
+
+Only roles named by a server's optional `roles` array receive those tools; the default is `["lead"]`, keeping wallet-style services master-only. Roles with at least one MCP tool also receive the built-in `tool_search`. Remote schemas stay out of prompts until the model searches for them. Calls return bounded text, failures are isolated per server, and daemon shutdown closes all clients and transports. No services are configured by default, and this bridge adds no payment policy or paid calls.
 
 ## 2. Single-Endpoint PaymentRequired Router (`src/models.mjs`)
 
@@ -108,7 +114,7 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 - **No push-event deployment:** no tracked GitHub Actions/workflows or repository webhooks were found. Pushing or merging GitHub `main` does not itself update the VPS.
 - **GitHub `main` → VPS:** run `sudo /usr/local/bin/swarm-ctl pull` on the VPS. This is separate from Lead's self-update flow.
 - **VPS General Lead self-update:** General Lead already owns `code.emin.de` at `/opt/pi-durable-swarm`. The deterministic `lead-auto-backup-gate` (`onYield` hook in `src/hooks.mjs` / `src/daemon.mjs`) runs `sudo /usr/local/bin/swarm-ctl apply` whenever `lead` leaves modified files there, which:
-  1. Runs `node --check` on `src/*.mjs` and the OptMem unit test (feeding errors back to the agent if anything fails).
+  1. Runs `node --check` on `src/*.mjs` plus OptMem and MCP client tests (feeding errors back to the agent if anything fails).
   2. Blocks secrets (`.env`, `.sqlite`, `.pem`, `.key`, `authorized_keys`).
   3. Commits and pushes to `origin/main` (append-only; force-push blocked by `destructive-bash-guard`, rollbacks use `git revert`).
   4. Installs `ops/swarmd.service` and schedules a clean `swarmd` restart in the background, coalescing parallel applies through a lock file and pidfile.
