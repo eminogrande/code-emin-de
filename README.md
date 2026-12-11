@@ -60,6 +60,24 @@ docker compose up -d --build
 ./test/smoke.sh
 ```
 
+## Local testing
+
+`src/cli.mjs` loads a gitignored `.env` from the repository root, so the three variables can live there instead of the shell:
+
+```sh
+cp .env.example .env          # then set OPENAI_API_KEY; .env is gitignored
+export SWARM_DATA_DIR="$HOME/Developer/swarm-local/data"
+export SWARM_WORKSPACE="$HOME/Developer/swarm-local/workspace"
+export SWARM_SOCK="$HOME/Developer/swarm-local/swarm.sock"
+
+node src/cli.mjs serve &      # daemon on the 0600 socket
+node src/cli.mjs status       # JSON status
+node src/cli.mjs ask "one question"
+node src/cli.mjs              # interactive REPL
+```
+
+Two independent tasks in one `ask` fan out to parallel workers that write into `SWARM_WORKSPACE`. Stop the daemon with `kill %1`; nothing survives except the data directory.
+
 ## Optional MCP configuration
 
 The daemon reads an optional JSON array from `<dataDir>/mcp.json` or `SWARM_MCP_SERVERS`. No external service is configured by default. Keep the file `0600` when it contains credentials; values are literal strings.
