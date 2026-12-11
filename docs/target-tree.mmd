@@ -1,0 +1,14 @@
+flowchart TD
+  E["Emin CLI"] --> M["Master brain"]
+  M --> P["Project orchestrator"]
+  M --> A["Support and marketing"]
+  M --> J["Cron jobs"]
+  P --> W["Parallel workers"]
+  A --> W2["Parallel workers"]
+  J --> F["Fresh session per run: planned"]
+  M --> MEM[("OptMem facts")]
+  M --> DB[("SQLite sessions")]
+  M --> S["Skills on demand"]
+  M -.->|MCP tools built| T["External services: master only"]
+  M -.->|Handoff reset planned| P
+  M -.->|Unified recall planned| DB

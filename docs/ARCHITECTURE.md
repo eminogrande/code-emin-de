@@ -1,27 +1,16 @@
 # Architecture, Failover, Guardrails & Unix Socket
 
+**How to read this.** Sections 0–5 describe behavior verifiable in this repository's code and tests. Sections 6–7 record deployment and benchmark history that was not re-verified in the current session; treat them as provenance, not current proof. [`README.md`](../README.md) is the short current-truth summary.
+
 ## 0. Target Operating Model
 
 The target is one master brain with durable project orchestrators, parallel workers, and master-owned jobs. The tree below separates existing infrastructure from planned recall and session-lifecycle work.
 
-```mermaid
-flowchart TD
-  E["Emin · CLI"] --> M["Master brain · one durable session"]
-  M --> P["Project orchestrator · one per repository"]
-  M --> A["Support, marketing, and logs"]
-  M --> J["Master-owned cron jobs"]
-  P --> W["Parallel workers"]
-  A --> W2["Parallel workers"]
-  J --> F["Fresh session per run · planned"]
-  M --> MEM[("OptMem · durable facts")]
-  M --> DB[("SQLite · every session")]
-  M --> S["Skills · titles visible, bodies on demand"]
-  M -. "Deferred MCP tools · built" .-> T["External services · master-only by default"]
-  M -. "Reset with handoff · planned" .-> P
-  M -. "Unified recall · planned" .-> DB
-```
+![Target architecture](target-tree.svg)
 
-The master and project orchestrators are the only shared-memory writers. Workers and scheduled jobs remain read-only. External MCP tools are deferred and master-only by default; no service is configured yet. The next implementation is unified recall, followed by repository handoffs and weekly master reset. Three jobs move first: daily blog, mention watch, and provider-credit checks. See the [delivery plan](../README.md#target-tree-and-delivery-plan) for the full sequence.
+Diagram source: [`target-tree.mmd`](target-tree.mmd). The committed SVG renders without Mermaid support.
+
+The master and project orchestrators are the only shared-memory writers. Workers and scheduled jobs remain read-only. External MCP tools are deferred and master-only by default; no service is configured yet. The next implementation is unified recall, followed by repository handoffs and weekly master reset. Three jobs move first: daily blog, mention watch, and provider-credit checks. See the [delivery plan](../README.md#seven-step-delivery-plan) for the full sequence.
 
 The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes to `main` run tests and deploy without weakening card-only SSH or opening an inbound webhook. This is not installed or approved yet.
 
@@ -31,7 +20,7 @@ The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes t
 
 - **Zero bearer tokens, zero daemon TCP ports:** `swarmd` listens only on a `0600` Unix domain socket (`/home/swarm/.pi-durable/swarm.sock`). The `swarm` CLI and the stdio MCP adapter reach it over that socket.
 - **Hardware-only SSH:** `sshd` accepts **only** `sk-ecdsa-sha2-nistp256@openssh.com` (`id_nuri_pcsc_sk_backup`); the private key never leaves the physical Nuri card. SSH is the only remote transport.
-- **Prompt & skill discipline (`612` trimmed bytes, `~153` tokens):** every role (`lead`, `planner`, `coder`, `reviewer`, `support`, `social`, `watcher`, `btw`) enforces the exact `V12` slim skeleton prompt floor (`config/APPEND_SYSTEM.md`) with `enableSkills: false` (`0` skill-leak tokens). Skill playbooks are an explicit, per-conversation pin, never a global dump.
+- **Prompt & skill discipline (`613` bytes in `config/APPEND_SYSTEM.md`, `~153` tokens):** every role (`lead`, `planner`, `coder`, `reviewer`, `support`, `social`, `watcher`, `btw`) enforces the exact `V12` slim skeleton prompt floor (`config/APPEND_SYSTEM.md`) with `enableSkills: false` (`0` skill-leak tokens). Skill playbooks are an explicit, per-conversation pin, never a global dump.
 - **Open-weights roster (`src/models.mjs`):**
   - `lead` / `planner` / `reviewer` / `reviewerDeep`: `paymentrequired/k3.1-pro` (`max`, 1M context, fixed)
   - `coder`: `deepseek-v4.1-flash-abliterated` (fast: `glm-5.3-flash-abliterated`)
@@ -102,7 +91,7 @@ Policy and security invariants live outside `src/daemon.mjs` orchestration insid
 - **Fail-closed `beforeTool`:** If a security hook throws, the tool call is **blocked** and `onError` is notified.
 - **Built-in guardrails (`createBuiltinGuardHooks`):**
   1. `readonly-role-guard` (`p10`): blocks `write`/`edit` for `btw`, `reviewer`, `planner`; blocks `bash` for `btw`.
-  2. `optmem-lead-only-guard` (`p20`): blocks `memory_note` for non-Lead roles.
+  2. `optmem-lead-only-guard` (`p20`): blocks `memory_note` for every role except `lead` and named `orchestrator` sessions.
   3. `destructive-bash-guard` (`p30`): blocks `rm -rf /`, `rm -fr /`, force-push, `git reset --hard`, `mkfs.`, `dd of=/dev/`, `curl|sh`, `authorized_keys`/`sshd_config`/`ufw disable`.
   4. `subagent-deploy-guard` (`p40`): blocks subagents from running `swarm-ctl apply/reload/rollback` or `git push`.
   5. `draft-only-outbound-guard` (`p50`): blocks outbound SMTP/Resend/SendGrid/X API sends for `support` and `social`.
@@ -133,6 +122,8 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 
 ## 6. VPS-First Self-Improvement + Append-Only GitHub Backup
 
+*Deployment history. The paths, service names, and deploy-key setup below were not re-verified in the current session. The repository currently contains no `.github` directory and no tracked workflow, so merging `main` does not deploy.*
+
 `/opt/pi-durable-swarm` must remain writable by the `swarm` service account for `git pull`, dependency installation, and deploy checks. The daemon has no browser assets; `src/markdown.mjs` is gone. `jsdom` remains listed only for the historical UI benchmark adapters in `src/harness-bench.mjs`, not for `swarmd`.
 
 - Live repo on VPS: `/opt/pi-durable-swarm` (pushing via single-repo deploy key to `eminogrande/code-emin-de`).
@@ -146,6 +137,8 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 - **Health:** `swarm-ctl` calls `/healthz` through the Unix socket after a restart. It does not probe a public HTTP endpoint, because none exists.
 
 ## 7. External Harbor Benchmark Isolation
+
+*Historical receipt. The commit, rewards, and host details below were not re-verified in the current session.*
 
 **WHY:** self-authored episodes can overfit the home repository. Terminal-Bench 2.1 supplies established containerized tasks and independent verifiers, while `bench/harbor-emin/` measures the real `openSwarmDaemon()` rather than Pi CLI or a substitute agent loop.
 

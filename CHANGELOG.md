@@ -7,9 +7,15 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Documentation (2026-12-11 concise, verifiable README)
+
+- **README rewritten to 110 lines (`README.md`):** WHY: the previous 579-line README mixed verified behavior with historical benchmark scores, production-health claims, and machine-specific instructions. The new version states current truth, the target tree, the seven-step plan with explicit done/next/planned labels, verified components, security boundaries, essential commands, generic MCP configuration, and a source map. It claims no live VPS verification.
+- **Rendering fixed (`docs/target-tree.svg`, `docs/target-tree.mmd`):** WHY: fenced Mermaid blocks did not render for reviewers. The diagram is now a committed static SVG plus its Mermaid source, referenced by both documents.
+- **Architecture accuracy (`docs/ARCHITECTURE.md`):** sections 0–5 are marked code-verifiable; sections 6–7 are labeled unverified deployment and benchmark provenance. Corrected the prompt size to 613 bytes and the OptMem guard description to allow named orchestrators.
+
 ### Documentation (2026-12-11 target tree and delivery plan)
 
-- **Reviewable target architecture (`README.md`, `docs/ARCHITECTURE.md`):** added a clean Mermaid diagram of the master/project/worker/job tree and a seven-step delivery sequence. Built infrastructure is distinguished from planned recall, handoffs, weekly reset, and deployment. The deployment section proposes a self-hosted GitHub runner without claiming it is installed or approved.
+- **Reviewable target architecture (`README.md`, `docs/ARCHITECTURE.md`):** added a diagram of the master/project/worker/job tree and a seven-step delivery sequence. Built infrastructure is distinguished from planned recall, handoffs, weekly reset, and deployment. The deployment section proposes a self-hosted GitHub runner without claiming it is installed or approved.
 
 ### Features & Fixes (2026-12-11 deferred MCP client bridge)
 
