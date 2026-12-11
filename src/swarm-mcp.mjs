@@ -177,14 +177,22 @@ export function createSshTransport({
           }
         };
 
+        // `local` talks to a daemon on this machine: run curl directly, no SSH hop.
+        const isLocal = host === "local";
         try {
-          child = spawnImpl("ssh", [host, curlArgs.map(quoteRemote).join(" ")], {
-            shell: false,
-            detached: platform !== "win32",
-            stdio: ["pipe", "pipe", "pipe"],
-          });
+          child = isLocal
+            ? spawnImpl("curl", curlArgs.slice(1), {
+                shell: false,
+                detached: platform !== "win32",
+                stdio: ["pipe", "pipe", "pipe"],
+              })
+            : spawnImpl("ssh", [host, curlArgs.map(quoteRemote).join(" ")], {
+                shell: false,
+                detached: platform !== "win32",
+                stdio: ["pipe", "pipe", "pipe"],
+              });
         } catch (error) {
-          finish(new Error(`SSH request failed: ${concise(error.message)}`));
+          finish(new Error(`${isLocal ? "Local" : "SSH"} request failed: ${concise(error.message)}`));
           return;
         }
         record = { stop };

@@ -78,6 +78,15 @@ node src/cli.mjs              # interactive REPL
 
 Two independent tasks in one `ask` fan out to parallel workers that write into `SWARM_WORKSPACE`. Stop the daemon with `kill %1`; nothing survives except the data directory.
 
+The same daemon is reachable from any MCP client through `src/swarm-mcp.mjs`. Set `SWARM_MCP_SSH_HOST=local` to skip the SSH hop and talk to a daemon on the same machine:
+
+```sh
+pi mcp add emin-swarm --env SWARM_MCP_SSH_HOST=local --env SWARM_MCP_SOCKET="$SWARM_SOCK" -- node "$PWD/src/swarm-mcp.mjs"
+pi mcp list   # connected, 7 tools
+```
+
+Then `/reload` in an existing session. Tools: `swarm_list`, `swarm_read`, `swarm_prompt`, `swarm_steer`, `memory_wake`, `memory_recall`, `memory_note`.
+
 ## Optional MCP configuration
 
 The daemon reads an optional JSON array from `<dataDir>/mcp.json` or `SWARM_MCP_SERVERS`. No external service is configured by default. Keep the file `0600` when it contains credentials; values are literal strings.

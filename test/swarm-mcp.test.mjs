@@ -422,6 +422,26 @@ test("10. SSH transport enforces response size and request timeout", async () =>
   assert.equal(hanging.killed, true);
 });
 
+test("local host runs curl directly against the local socket", async () => {
+  const { state, spawnImpl } = fakeSpawn({ response: { ok: true, pid: 7 } });
+  const transport = createSshTransport({ host: "local", socket: "/tmp/local swarm.sock", spawnImpl });
+  const result = await transport.request("GET", "/healthz");
+  assert.deepEqual(result, { ok: true, pid: 7 });
+  const [{ command, args }] = state.calls;
+  assert.equal(command, "curl");
+  assert.deepEqual(args, [
+    "--silent",
+    "--show-error",
+    "--unix-socket",
+    "/tmp/local swarm.sock",
+    "--request",
+    "GET",
+    "--write-out",
+    "\\n__SWARM_MCP_HTTP_STATUS__:%{http_code}",
+    "http://localhost/healthz",
+  ]);
+});
+
 test("11. environment defaults select SSH host and socket without contacting a real host", async () => {
   const { state, spawnImpl } = fakeSpawn();
   const transport = createSshTransport({
