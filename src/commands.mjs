@@ -9,8 +9,7 @@
  *   - `/help`     -> Lists all deterministic zero-LLM commands + LLM-routed slash commands (`/btw`, `/reinforce`)
  *   - `/status`   -> Live Lead model/context, token/USD usage, active tasks, pending drafts, cron watchers
  *   - `/workers`  -> Authoritative worker roster (status, role, model, turns, live state)
- *   - `/hooks`    -> Registered out-of-core guardrail & lifecycle hooks (priority, events, block/trigger counts)
- *   - `/credits`  -> Zero-token PaymentRequired Router reachability check
+ *   - `/hooks`    -> Registered lifecycle hooks (priority, events, block/trigger counts)
  */
 
 export const DETERMINISTIC_COMMAND_NAMES = Object.freeze([
@@ -18,8 +17,6 @@ export const DETERMINISTIC_COMMAND_NAMES = Object.freeze([
   "/status",
   "/workers",
   "/hooks",
-  "/credits",
-  "/model",
 ]);
 
 export function parseSlashCommand(text) {
@@ -46,75 +43,13 @@ function fmtPct(used, total) {
   return `${Math.min(100, Math.round((Number(used || 0) / Number(total)) * 100))}%`;
 }
 
-async function probeEndpoint({ name, tier, url, headers = {}, fetchImpl = fetch, timeoutMs = 2500, configured = true }) {
-  if (!configured) {
-    return { name, tier, ok: false, status: "unconfigured", latencyMs: 0, detail: "API key not set" };
-  }
-  const t0 = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  timer.unref?.();
-  try {
-    const res = await fetchImpl(url, { method: "GET", headers, signal: ctrl.signal });
-    const latencyMs = Date.now() - t0;
-    const status = res.status;
-    if (res.ok) {
-      return { name, tier, ok: true, status: `HTTP ${status}`, latencyMs, detail: "reachable" };
-    }
-    let bodySnippet = "";
-    try {
-      bodySnippet = (await res.text()).replace(/\s+/g, " ").trim().slice(0, 120);
-    } catch {}
-    const hint =
-      status === 402
-        ? "credits exhausted (HTTP 402)"
-        : status === 401 || status === 403
-          ? "auth rejected"
-          : `HTTP ${status}`;
-    return {
-      name,
-      tier,
-      ok: false,
-      status: `HTTP ${status}`,
-      latencyMs,
-      detail: bodySnippet ? `${hint}: ${bodySnippet}` : hint,
-    };
-  } catch (err) {
-    const latencyMs = Date.now() - t0;
-    const msg = err?.name === "AbortError" ? `timeout (${timeoutMs}ms)` : String(err?.message || err);
-    return { name, tier, ok: false, status: "unreachable", latencyMs, detail: msg };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function probeProviderHealth({
-  env = process.env,
-  fetchImpl = fetch,
-  timeoutMs = 2500,
-} = {}) {
-  const routerKey = (env.ROUTER_PAYMENTREQUIRED_API_KEY || "").trim();
-  const routerBase = (env.ROUTER_PAYMENTREQUIRED_BASE_URL || "https://router.paymentrequired.com/v1").replace(/\/+$/, "");
-  return [await probeEndpoint({
-    name: "router.paymentrequired.com",
-    tier: "PaymentRequired Router",
-    url: `${routerBase}/models`,
-    headers: routerKey ? { Authorization: `Bearer ${routerKey}` } : {},
-    configured: true,
-    fetchImpl,
-    timeoutMs,
-  })];
-}
-
 function formatHelp() {
   return [
     "**Deterministic Zero-LLM Commands** (0 tokens, `<50ms`, work even during total LLM outages):",
     "- `/help` — Show this command reference",
     "- `/status` — Live Lead model, context usage, token/USD totals, active tasks, drafts, and watchers",
     "- `/workers` — List all registered swarm workers with role, model, state, and turn counts",
-    "- `/hooks` — Inspect active out-of-core guardrail & lifecycle hooks (`beforeTool`, `afterTool`, `onYield`, `onError`)",
-    "- `/credits` — Zero-token reachability check against router.paymentrequired.com",
-    "- `/model [provider modelId]` — Show or switch the default model for new workers from the live cloud catalog",
+    "- `/hooks` — Inspect active lifecycle hooks (`beforeTool`, `afterTool`, `onYield`, `onError`)",
     "",
     "**LLM-Routed Commands:**",
     "- `/btw <question>` — Concurrent read-only side-chat (does not interrupt Lead)",
@@ -167,9 +102,9 @@ function formatWorkers(workers) {
 
 function formatHooks(hooks) {
   if (!hooks || hooks.length === 0) {
-    return "**Guardrail Hooks** _(0 registered)_.";
+    return "**Lifecycle Hooks** _(0 registered)_.";
   }
-  const lines = [`**Out-of-Core Guardrail & Lifecycle Hooks** _(${hooks.length} registered)_:`];
+  const lines = [`**Lifecycle Hooks** _(${hooks.length} registered)_:`];
   for (const h of hooks) {
     const badge = h.enabled ? "ON" : "OFF";
     const evs = (h.events || []).join(", ");
@@ -180,36 +115,13 @@ function formatHooks(hooks) {
   return lines.join("\n");
 }
 
-function formatCredits(probes, usage) {
-  const lines = ["**Provider & Failsafe Health** _(zero-token `/models` probe)_:"];
-  for (const p of probes) {
-    const icon = p.ok ? "OK" : "DOWN";
-    const lat = p.latencyMs ? ` · ${p.latencyMs}ms` : "";
-    lines.push(`- **${p.tier}** \`${p.name}\` — **${icon}** (${p.status}${lat}): ${p.detail}`);
-  }
-  if (usage) {
-    lines.push(
-      "",
-      `- **Session Spend (local ledger):** \`$${Number(usage.costUsd || 0).toFixed(5)}\` USD across \`${fmtTokens(usage.totalTokens)}\` tokens`,
-    );
-  }
-  return lines.join("\n");
-}
-
 /**
  * Execute a deterministic zero-LLM slash command if `text` matches one.
  * Returns `null` when `text` is not a deterministic command (caller proceeds to triage/LLM).
  */
 export async function handleDeterministicCommand(
   text,
-  {
-    getStatus,
-    listWorkers,
-    listHooks,
-    probeCredits = probeProviderHealth,
-    setWorkerModel,
-    conversationId = 1,
-  } = {},
+  { getStatus, listWorkers, listHooks, conversationId = 1 } = {},
 ) {
   const parsed = parseSlashCommand(text);
   if (!parsed || !DETERMINISTIC_COMMAND_NAMES.includes(parsed.name)) return null;
@@ -240,35 +152,6 @@ export async function handleDeterministicCommand(
       const hooks = listHooks ? listHooks() : [];
       replyText = formatHooks(hooks);
       data = { hooks };
-      break;
-    }
-    case "/credits": {
-      const [probes, st] = await Promise.all([
-        probeCredits(),
-        getStatus ? getStatus().catch(() => null) : Promise.resolve(null),
-      ]);
-      replyText = formatCredits(probes, st?.usage);
-      data = { probes, usage: st?.usage ?? null };
-      break;
-    }
-    case "/model": {
-      const [provider, ...rest] = parsed.args.split(/\s+/).filter(Boolean);
-      const modelId = rest.join("/");
-      if (!provider || !modelId) {
-        const st = getStatus ? await getStatus().catch(() => null) : null;
-        replyText = [
-          "**Worker Model** _(deterministic, 0 LLM tokens)_",
-          `- default for new workers: \`${st?.worker?.provider || "?"}/${st?.worker?.model || "?"}\``,
-          `- orchestrator: \`${st?.lead?.provider || "?"}/${st?.lead?.model || "?"}\` (fixed, max reasoning)`,
-          `- usage: \`/model <provider> <modelId>\``,
-        ].join("\n");
-        break;
-      }
-      const res = setWorkerModel ? await setWorkerModel(provider, modelId) : { error: "not wired" };
-      data = res;
-      replyText = res.error
-        ? `**Worker Model unchanged** — ${res.error}`
-        : `**Worker Model set** to \`${res.active.provider}/${res.active.modelId}\` for new workers`;
       break;
     }
     default:

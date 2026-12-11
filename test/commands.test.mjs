@@ -5,12 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
-import {
-  DETERMINISTIC_COMMAND_NAMES,
-  handleDeterministicCommand,
-  parseSlashCommand,
-  probeProviderHealth,
-} from "../src/commands.mjs";
+import { DETERMINISTIC_COMMAND_NAMES, handleDeterministicCommand, parseSlashCommand } from "../src/commands.mjs";
 import { openSwarmDaemon } from "../src/daemon.mjs";
 
 test("1. parseSlashCommand parses deterministic commands and ignores normal text", () => {
@@ -22,28 +17,7 @@ test("1. parseSlashCommand parses deterministic commands and ignores normal text
     args: "verbose",
     raw: "/HOOKS  verbose",
   });
-  assert.ok(DETERMINISTIC_COMMAND_NAMES.includes("/credits"));
-});
-
-test("2. probeProviderHealth checks only the public PaymentRequired Router catalog", async () => {
-  const seen = [];
-  const fakeFetch = async (url, options) => {
-    seen.push({ url, options });
-    return new Response('{"error":"Insufficient credits"}', { status: 402 });
-  };
-  const results = await probeProviderHealth({
-    env: { ROUTER_PAYMENTREQUIRED_API_KEY: "test-key" },
-    fetchImpl: fakeFetch,
-    timeoutMs: 500,
-  });
-  assert.equal(results.length, 1);
-  assert.equal(results[0].name, "router.paymentrequired.com");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].status, "HTTP 402");
-  assert.match(results[0].detail, /credits exhausted/i);
-  assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, "https://router.paymentrequired.com/v1/models");
-  assert.equal(seen[0].options.headers.Authorization, "Bearer test-key");
+  assert.deepEqual([...DETERMINISTIC_COMMAND_NAMES], ["/help", "/status", "/workers", "/hooks"]);
 });
 
 test("3. handleDeterministicCommand formats describeWorker shape (id, role, state, model, lastError) and returns null for /btw", async () => {
@@ -76,7 +50,7 @@ test("3. handleDeterministicCommand formats describeWorker shape (id, role, stat
   assert.doesNotMatch(resWorkers.text, /undefined/);
 });
 
-test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZERO LLM calls even when all models throw", async () => {
+test("4. Daemon E2E: /help, /status, /workers, /hooks execute with ZERO LLM calls even when all models throw", async () => {
   const rootDir = await mkdtemp(join(tmpdir(), "swarm-cmd-test-"));
   let modelCallCount = 0;
 
@@ -120,9 +94,6 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
         },
       },
     ],
-    probeCredits: async () => [
-      { name: "router.paymentrequired.com", tier: "PaymentRequired Router", ok: true, status: "HTTP 200", latencyMs: 2, detail: "reachable" },
-    ],
   });
 
   try {
@@ -131,7 +102,6 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
     assert.equal(rHelp.deterministic, true);
     assert.equal(rHelp.llmCalls, 0);
     assert.match(rHelp.text, /Deterministic Zero-LLM Commands/);
-    assert.match(rHelp.text, /\/credits/);
 
     const rStatus = await daemon.chat("/status");
     assert.equal(rStatus.route, "command");
@@ -147,18 +117,9 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
     const rHooks = await daemon.chat("/hooks");
     assert.equal(rHooks.route, "command");
     assert.equal(rHooks.llmCalls, 0);
-    assert.match(rHooks.text, /readonly-role-guard/);
-    assert.match(rHooks.text, /destructive-bash-guard/);
-    assert.match(rHooks.text, /coder-hard-test-gate/);
+    assert.match(rHooks.text, /optmem-lead-only-guard/);
     assert.match(rHooks.text, /custom-audit-observer/);
-
-    const rCredits = await daemon.chat("/credits");
-    assert.equal(rCredits.route, "command");
-    assert.equal(rCredits.llmCalls, 0);
-    assert.match(rCredits.text, /PaymentRequired Router/);
-    assert.match(rCredits.text, /router\.paymentrequired\.com/);
-    assert.match(rCredits.text, /HTTP 200/);
-    assert.match(rCredits.text, /\*\*OK\*\*/);
+    assert.doesNotMatch(rHooks.text, /destructive-bash-guard/);
 
     // Proof: empty / undefined input is rejected cleanly without writing a poisoned entry to durable.sqlite!
     const rUndef = await daemon.chat(undefined);
@@ -169,7 +130,7 @@ test("4. Daemon E2E: /help, /status, /workers, /hooks, /credits execute with ZER
     assert.equal(rBlank.route, "invalid");
     assert.equal(rBlank.status, "rejected");
 
-    // Proof: zero LLM invocations occurred across all 5 slash commands + invalid inputs!
+    // Proof: zero LLM invocations occurred across every slash command + invalid inputs!
     assert.equal(modelCallCount, 0);
   } finally {
     await daemon.close();

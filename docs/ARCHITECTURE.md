@@ -1,4 +1,4 @@
-# Architecture, Failover, Guardrails & Unix Socket
+# Architecture, Auto Router, Hooks & Unix Socket
 
 **How to read this.** Sections 0–5 describe behavior verifiable in this repository's code and tests. Sections 6–7 record deployment and benchmark history that was not re-verified in the current session; treat them as provenance, not current proof. [`README.md`](../README.md) is the short current-truth summary.
 
@@ -16,18 +16,12 @@ The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes t
 
 ## 1. System Overview (`code.emin.de` / `178.105.82.203`)
 
-`pi-durable-swarm` runs as a self-hosting, **open-weights-only** multi-agent daemon (`@earendil-works/pi-durable@1.5.2`) on Ubuntu 24.04 LTS (4 vCPU Intel Xeon Skylake, 7.6 GiB RAM). It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge.
+`pi-durable-swarm` is a self-hosting multi-agent daemon (`@earendil-works/pi-durable@1.5.2`). It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Model choice belongs to the auto router, not to this daemon.
 
 - **Zero bearer tokens, zero daemon TCP ports:** `swarmd` listens only on a `0600` Unix domain socket (`/home/swarm/.pi-durable/swarm.sock`). The `swarm` CLI and the stdio MCP adapter reach it over that socket.
 - **Hardware-only SSH:** `sshd` accepts **only** `sk-ecdsa-sha2-nistp256@openssh.com` (`id_nuri_pcsc_sk_backup`); the private key never leaves the physical Nuri card. SSH is the only remote transport.
 - **Prompt & skill discipline (`613` bytes in `config/APPEND_SYSTEM.md`, `~153` tokens):** every role (`lead`, `planner`, `coder`, `reviewer`, `support`, `social`, `watcher`, `btw`) enforces the exact `V12` slim skeleton prompt floor (`config/APPEND_SYSTEM.md`) with `enableSkills: false` (`0` skill-leak tokens). Skill playbooks are an explicit, per-conversation pin, never a global dump.
-- **Open-weights roster (`src/models.mjs`):**
-  - `lead` / `planner` / `reviewer` / `reviewerDeep`: `paymentrequired/k3.1-pro` (`max`, 1M context, fixed)
-  - `coder`: `deepseek-v4.1-flash-abliterated` (fast: `glm-5.3-flash-abliterated`)
-  - `support` / `social`: `glm-5.3-abliterated`
-  - `watcher` / `btw`: `deepseek-v4.1-flash-abliterated`
-  - System-1 triage (`src/triage.mjs`): `k3.1-pro` through the same public router with deterministic offline fallback
-  - Every model ID is discovered and validated through `https://router.paymentrequired.com/v1/models`; no direct upstream provider configuration exists in the daemon.
+- **One model:** every role uses the single `auto` model on `https://auto.paymentrequired.com/v1`; see section 2.
 
 ## 1.1 Durable Multi-Orchestration Control Plane
 
@@ -63,41 +57,33 @@ The daemon reads an optional server array from `<dataDir>/mcp.json` or `SWARM_MC
 
 Only roles named by a server's optional `roles` array receive those tools; the default is `["lead"]`, keeping wallet-style services master-only. Roles with at least one MCP tool also receive the built-in `tool_search`. Remote schemas stay out of prompts until the model searches for them. Calls return bounded text, failures are isolated per server, and daemon shutdown closes all clients and transports. No services are configured by default, and this bridge adds no payment policy or paid calls.
 
-## 2. Single-Endpoint PaymentRequired Router (`src/models.mjs`)
+## 2. Auto Router (`src/models.mjs`)
 
-The coding tool has exactly one model endpoint: **`https://router.paymentrequired.com/v1`**. LLMGateway, AllModels, DeepSeek, and other upstreams are router implementation details; the daemon receives no URLs or credentials for them. No direct local-model provider is registered.
+The daemon registers exactly one model, `auto`, on `https://auto.paymentrequired.com/v1`, configured by `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. The router picks the model and the effort for every request.
 
-- **OpenRouter-compatible discovery:** `GET /v1/models` refreshes on daemon startup and then in the background every 60 seconds. Successful responses replace stale fallback IDs exactly; provider-reported context/output limits populate both the runtime registry and worker model selection. The last known inventory remains available during refresh failures, with errors exposed in status.
-- **Fixed orchestrators:** General, named orchestrators, planners, and reviewers always use `paymentrequired/k3.1-pro`, `max` reasoning, and the provider-advertised `1,048,576`-token context. Legacy saved orchestrator overrides are cleared on restart.
-- **Selectable workers:** `/model <provider> <modelId>` (or `POST /model` on the Unix socket) sets the default for new workers and persists as `SwarmDoc.workerModelOverride`. `spawn_worker` and durable worker creation also accept a per-worker `modelId`, validated against the live catalog. Existing conversations do not change model retroactively.
-- **Router-only failover:** billing/quota/`5xx`/network errors can retry an equivalent model inside the same router, with a five-minute per-model cooldown. Kimi K3.1 Pro fails over only to Kimi K3.1 Pro Highspeed. HTTP `413` / `Request too large` is never blindly retried against another model.
-- **One credential:** `ROUTER_PAYMENTREQUIRED_API_KEY` accepts an owner-issued `nuri_sk_*` token. Separately, permissionless clients can call the router's `/v1/chat/completions` endpoint with x402 or MPP instead of an access token; that is router access control, not a daemon-side wallet or tool store. Each model stream remains bounded to 120 seconds per attempt.
+- **No catalog:** the auto endpoint exposes no `/v1/models` for this credential, so `src/models.mjs` holds one static model (`contextWindow` 262,144, `maxTokens` 32,768) and no refresh.
+- **No decision in the harness:** no per-role model table, no thinking levels (`ROLE_THINKING` is `off` everywhere), no worker model override, no failover chain, no cooldown state.
+- **No reasoning parameters:** the model spec sets `reasoning: false`, so pi-ai sends no effort field and the router decides. Streamed `reasoning_content` is still parsed and replayed.
+- **Verified live:** a real turn against the auto endpoint returned `status: done` with the requested text; the response reports the concrete model the router chose.
 
 ## 3. Deterministic Zero-LLM Control Plane (`src/commands.mjs`)
 
-Operational slash commands are intercepted at the top of `daemon.chat()` **before** System-1 triage or any LLM call (`llmCalls: 0`, `<50ms` latency). They work even if the PaymentRequired Router is offline:
+Operational slash commands are intercepted at the top of `daemon.chat()` **before** any model call (`llmCalls: 0`). They work even when the router is offline:
 
-- `/help` — Command reference (zero-LLM + LLM-routed commands)
-- `/status` — Lead model/provider/context %, token & USD spend ledger, active tasks, pending drafts, cron watchers
+- `/help` — Command reference
+- `/status` — Lead model, context usage, token/USD ledger, active tasks, pending drafts, cron watchers
 - `/workers` — Authoritative worker roster (running first, role, model, phase, turns)
-- `/hooks` — Registered out-of-core guardrail & lifecycle hooks with live invocation/block/continue/error counters
-- `/credits` — Zero-token `GET /v1/models` reachability probe against `router.paymentrequired.com`
-- `/model <provider> <modelId>` — Show or select the default model for new workers from the live router catalog; the orchestrator remains fixed
+- `/hooks` — Registered lifecycle hooks with live counters
 
-## 4. Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
+`/credits` and `/model` were removed with the catalog.
 
-Policy and security invariants live outside `src/daemon.mjs` orchestration inside `HookRegistry`, validated via explicit manifests (`id`, `description`, `priority`, `events`, `enabled`) and wired into `pi-durable`'s `ToolTask` (`beforeTool`, `afterTool`) and `GenerationTask` (`onYield`):
+## 4. Lifecycle Hook Registry (`src/hooks.mjs`)
 
-- **Fail-closed `beforeTool`:** If a security hook throws, the tool call is **blocked** and `onError` is notified.
-- **Built-in guardrails (`createBuiltinGuardHooks`):**
-  1. `readonly-role-guard` (`p10`): blocks `write`/`edit` for `btw`, `reviewer`, `planner`; blocks `bash` for `btw`.
-  2. `optmem-lead-only-guard` (`p20`): blocks `memory_note` for every role except `lead` and named `orchestrator` sessions.
-  3. `destructive-bash-guard` (`p30`): blocks `rm -rf /`, `rm -fr /`, force-push, `git reset --hard`, `mkfs.`, `dd of=/dev/`, `curl|sh`, `authorized_keys`/`sshd_config`/`ufw disable`.
-  4. `subagent-deploy-guard` (`p40`): blocks subagents from running `swarm-ctl apply/reload/rollback` or `git push`.
-  5. `draft-only-outbound-guard` (`p50`): blocks outbound SMTP/Resend/SendGrid/X API sends for `support` and `social`.
-  6. `coder-hard-test-gate` (`onYield p10`): requires `Verified: PASS` and independently runs real syntax + unit tests in `workspaceDir` before a `coder` worker can finish.
-  7. `lead-auto-backup-gate` (`onYield p20`): validates, commits, pushes (append-only), and reloads `/opt/pi-durable-swarm` edits via `swarm-ctl apply`.
-- **Extensible:** Custom addons can be passed via `openSwarmDaemon({ hooks: [...] })` or registered at runtime on `daemon.hooks`, and inspected live via `/hooks` or `GET /hooks` on `swarm.sock`.
+Hooks live outside `src/daemon.mjs` behind explicit manifests (`id`, `description`, `priority`, `events`, `enabled`) and are wired into `pi-durable`'s `ToolTask` and `GenerationTask`. A throwing `beforeTool` hook still blocks its own call, and observers stay isolated.
+
+- **One built-in:** `optmem-lead-only-guard` blocks `memory_note` for every role except `lead` and named `orchestrator` sessions, so workers and scheduled jobs stay read-only for shared memory.
+- **Removed by request:** read-only role blocking, destructive-bash blocking, subagent deploy blocking, draft-only outbound blocking, the coder test gate, and the Lead auto-backup gate. Agents may delete, force-push, deploy, and send freely.
+- **Extensible:** custom hooks can be passed via `openSwarmDaemon({ hooks: [...] })` and inspected with `/hooks` or `GET /hooks`.
 
 ## 5. Unix Socket and Direct Nuri-card SSH
 

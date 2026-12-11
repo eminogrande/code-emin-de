@@ -23,11 +23,11 @@ The target is one master brain with one durable orchestrator per repository. The
 ## Verified runtime components
 
 - **Daemon and socket.** `src/cli.mjs` runs `swarmd`, serves the Unix-socket HTTP RPC API, and provides the `swarm` CLI/REPL. `src/daemon.mjs` owns the durable harness, SQLite state, orchestrations, workers, watchers, supervisor, OptMem wiring, and MCP tools.
-- **Deterministic control.** `src/commands.mjs` handles `/help`, `/status`, `/workers`, `/hooks`, `/credits`, and `/model` before any model call. They spend no model tokens, so inspection remains available during router outages.
-- **Models.** `src/models.mjs` uses one endpoint, `https://router.paymentrequired.com/v1`. General, named orchestrators, planners, and reviewers are fixed to `k3.1-pro` with `max` reasoning and a 1,048,576-token context. Worker models come from the live catalog, with validated per-worker or default overrides. Failover retries only equivalent models inside the router, with per-model cooldowns.
-- **Guardrails.** `src/hooks.mjs` provides fail-closed `beforeTool` checks, `afterTool` isolation, and `onYield` gates. Built-ins cover read-only roles, OptMem single-writer rules, destructive bash, subagent deploys, draft-only outbound roles, coder test verification, and Lead self-backup. The coder gate runs real syntax and unit tests on disk before the worker may finish.
+- **Deterministic control.** `src/commands.mjs` handles `/help`, `/status`, `/workers`, and `/hooks` before any model call. They spend no model tokens, so inspection remains available during router outages.
+- **Models.** `src/models.mjs` registers exactly one model, `auto`, on `https://auto.paymentrequired.com/v1` (`OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`). The router picks the model and the effort for every request, so the harness has no catalog, no per-role model table, no thinking levels, and no failover.
+- **Hooks.** `src/hooks.mjs` is an observability registry with one built-in: workers and scheduled jobs cannot write shared memory. Every other guard was removed, so agents may delete, push, deploy, and send freely.
 - **Memory, bus, and skills.** OptMem is written only by the Lead and named orchestrators; workers send findings through the FTS5 message bus. Skills are markdown playbooks with explicit per-session or per-worker pinning. `config/settings.json` disables automatic skill injection, so only pinned or requested bodies enter context.
-- **Orchestration and recovery.** `src/orchestrations.mjs` validates named orchestrations, worker modes, intervals, and schedules. `src/supervisor.mjs` auto-resumes only bounded `turn_limit` failures and routes terminal notices to the owning conversation. `src/triage.mjs` classifies prompts and watcher events with a deterministic offline fallback.
+- **Orchestration and recovery.** `src/orchestrations.mjs` validates named orchestrations, worker modes, intervals, and schedules. `src/supervisor.mjs` auto-resumes only bounded `turn_limit` failures and routes terminal notices to the owning conversation. `src/triage.mjs` routes prompts and watcher events with deterministic rules only; it makes no model call.
 - **MCP.** `src/swarm-mcp.mjs` is a separate stdio MCP server adapter that reaches the same socket over SSH. `src/mcp-client.mjs` is the reverse direction: the daemon connects to optional external HTTP or stdio servers, discovers tools, and exposes them with bounded output.
 
 ## Security boundaries
@@ -35,13 +35,13 @@ The target is one master brain with one durable orchestrator per repository. The
 - The control plane is one Unix domain socket, chmod `0600`, with no daemon TCP listener and no separate bearer-token layer. Docker publishes only `127.0.0.1:2222` for SSH.
 - `config/sshd_config` allows public-key authentication only, with `sk-ecdsa-sha2-nistp256@openssh.com` as the accepted key type. Root login, passwords, agent forwarding, X11 forwarding, and tunnels are disabled; TCP forwarding is local-only.
 - The container drops all capabilities, adds back only what sshd needs, and runs with `no-new-privileges`. Secrets live in environment variables or a mode-`0600` `.env`, never in Git.
-- Hooks fail closed: a throwing security hook blocks the tool call. Read-only roles cannot write files, `/btw` cannot run shell commands, and workers cannot write OptMem.
+- The only enforced rule is memory: workers and scheduled jobs cannot write OptMem. Agents may delete files, force-push, deploy, and send outbound messages; recover with Git, not with hooks.
 - MCP adds no port, token, or approval layer. Access to the socket and SSH remains the boundary. External tools are treated as potentially mutating or costly (`replay: "unsafe"`); there is no payment policy or paid-call guard.
 
 ## CLI and tests
 
 ```sh
-cp .env.example .env                       # set ROUTER_PAYMENTREQUIRED_API_KEY
+cp .env.example .env                       # set OPENAI_API_KEY
 chmod 600 .env
 npm ci
 node src/cli.mjs serve                     # binds the 0600 Unix socket
@@ -87,8 +87,8 @@ Omit `roles` to keep a server master-only (`["lead"]`). Add roles only for servi
 
 - `src/cli.mjs` — CLI, REPL, and `0600` Unix-socket server.
 - `src/daemon.mjs` — durable orchestration, tools, workers, watchers, and startup wiring.
-- `src/models.mjs` — router catalog, role models, worker selection, and failover.
-- `src/hooks.mjs` — hook registry and built-in guardrails.
+- `src/models.mjs` — the single `auto` model on the auto router.
+- `src/hooks.mjs` — hook registry; only shared-memory writes are guarded.
 - `src/commands.mjs` — deterministic zero-LLM commands.
 - `src/orchestrations.mjs` — named orchestrations and worker validation.
 - `src/supervisor.mjs` — bounded turn-limit resume and terminal digests.

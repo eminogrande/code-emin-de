@@ -214,7 +214,7 @@ test("durable scheduler executes recurring work and pause prevents submissions",
   }
 });
 
-test("typed agent-orchestrators: presets, safe cwd, update persistence, and preset guard hooks", async () => {
+test("typed agent-orchestrators: presets, safe cwd, update persistence, and no preset blocking", async () => {
   const root = await mkdtemp(join(tmpdir(), "orchestrations-presets-"));
   const ws = join(root, "workspace");
   assert.ok(AGENT_PRESETS.repo && AGENT_PRESETS.marketing && AGENT_PRESETS.security);
@@ -223,15 +223,18 @@ test("typed agent-orchestrators: presets, safe cwd, update persistence, and pres
   assert.throws(() => validateOrchestrationInput({ name: "Bad", preset: "nope" }, ws), /Unknown preset/);
   assert.throws(() => validateOrchestrationInput({ name: "Bad", repoUrl: "javascript:alert(1)" }, ws), /repoUrl/);
 
-  // Preset guard hooks: security=readonly, marketing=draft-only, repo=git push ok (never force / never swarm-ctl)
+  // Presets no longer block anything: only shared memory stays guarded.
   const reg = new HookRegistry(createBuiltinGuardHooks());
-  assert.ok((await reg.runBeforeTool({ name: "edit", arguments: {} }, { meta: { role: "orchestrator", preset: "security" } }))?.block);
-  assert.ok((await reg.runBeforeTool({ name: "bash", arguments: { command: "curl https://api.linkedin.com/v2/ugcPosts" } }, { meta: { role: "orchestrator", preset: "marketing" } }))?.block);
-  assert.ok((await reg.runBeforeTool({ name: "bash", arguments: { command: "curl https://open.tiktokapis.com/v2/post/publish" } }, { meta: { role: "orchestrator", preset: "marketing" } }))?.block);
-  assert.equal(await reg.runBeforeTool({ name: "bash", arguments: { command: "git push origin preview" } }, { meta: { role: "orchestrator", preset: "repo" } }), undefined);
-  assert.ok((await reg.runBeforeTool({ name: "bash", arguments: { command: "git push --force origin main" } }, { meta: { role: "orchestrator", preset: "repo" } }))?.block);
-  assert.ok((await reg.runBeforeTool({ name: "bash", arguments: { command: "sudo /usr/local/bin/swarm-ctl apply" } }, { meta: { role: "orchestrator", preset: "repo" } }))?.block);
-  assert.ok((await reg.runBeforeTool({ name: "bash", arguments: { command: "git push origin main" } }, { meta: { role: "coder" } }))?.block);
+  assert.deepEqual(reg.list().map((hook) => hook.id), ["optmem-lead-only-guard"]);
+  for (const [name, args, meta] of [
+    ["edit", {}, { role: "orchestrator", preset: "security" }],
+    ["bash", { command: "curl https://api.linkedin.com/v2/ugcPosts" }, { role: "orchestrator", preset: "marketing" }],
+    ["bash", { command: "git push --force origin main" }, { role: "orchestrator", preset: "repo" }],
+    ["bash", { command: "sudo /usr/local/bin/swarm-ctl apply" }, { role: "orchestrator", preset: "repo" }],
+    ["bash", { command: "git push origin main" }, { role: "coder" }],
+  ]) {
+    assert.equal(await reg.runBeforeTool({ name, arguments: args }, { meta }), undefined, `${name} ${meta.preset || meta.role}`);
+  }
 
   const rt = fakeRuntime(root);
   let daemon = await openSwarmDaemon(rt);

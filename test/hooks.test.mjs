@@ -24,74 +24,34 @@ test("1. validateHookManifest enforces strict id, description, priority, and lif
   assert.deepEqual(m.events, ["beforeTool"]);
 });
 
-test("2. Built-in guardrails enforce read-only, OptMem single-writer, destructive bash, deploy, and draft-only invariants", async () => {
+test("2. only shared memory stays guarded; every other command is free", async () => {
   const reg = new HookRegistry(createBuiltinGuardHooks());
+  assert.deepEqual(reg.list().map((hook) => hook.id), ["optmem-lead-only-guard"]);
 
-  // Read-only roles cannot write/edit; /btw cannot bash
-  const ro = await reg.runBeforeTool({ name: "write", arguments: { path: "a.js" } }, { meta: { role: "reviewer" } });
-  assert.match(ro?.block || "", /strictly read-only/);
-  assert.equal(ro?.blockedBy, "readonly-role-guard");
-
-  const btwBash = await reg.runBeforeTool({ name: "bash", arguments: { command: "ls" } }, { meta: { role: "btw" } });
-  assert.match(btwBash?.block || "", /Side-chat/);
-  assert.equal(btwBash?.blockedBy, "readonly-role-guard");
-
-  // Subagent cannot write OptMem
+  // Workers and jobs cannot write shared memory.
   const opt = await reg.runBeforeTool({ name: "memory_note", arguments: { text: "hi" } }, { meta: { role: "coder" } });
   assert.match(opt?.block || "", /OptMem invariant/);
   assert.equal(opt?.blockedBy, "optmem-lead-only-guard");
 
-  // Lead AND named orchestrators CAN write OptMem (serialized via createOptMem); subagents cannot
-  const leadOpt = await reg.runBeforeTool({ name: "memory_note", arguments: { text: "hi" } }, { meta: { role: "lead" } });
-  assert.equal(leadOpt, undefined);
-  const orchOpt = await reg.runBeforeTool({ name: "memory_note", arguments: { text: "hi" } }, { meta: { role: "orchestrator", preset: "repo" } });
-  assert.equal(orchOpt, undefined);
-
-  // Destructive bash blocked even for Lead (including rm -rf / and rm -fr /)
-  const rmRoot = await reg.runBeforeTool(
-    { name: "bash", arguments: { command: "rm -rf / && echo oops" } },
-    { meta: { role: "lead" } },
+  // Lead and named orchestrators may write it.
+  assert.equal(await reg.runBeforeTool({ name: "memory_note", arguments: { text: "hi" } }, { meta: { role: "lead" } }), undefined);
+  assert.equal(
+    await reg.runBeforeTool({ name: "memory_note", arguments: { text: "hi" } }, { meta: { role: "orchestrator", preset: "repo" } }),
+    undefined,
   );
-  assert.match(rmRoot?.block || "", /Blocked destructive command/);
-  assert.equal(rmRoot?.blockedBy, "destructive-bash-guard");
 
-  const rmRootBare = await reg.runBeforeTool(
-    { name: "bash", arguments: { command: "rm -fr /" } },
-    { meta: { role: "lead" } },
-  );
-  assert.equal(rmRootBare?.blockedBy, "destructive-bash-guard");
-
-  const forcePush = await reg.runBeforeTool(
+  // Removed by request: no command, deploy, outbound, or read-only blocking remains.
+  for (const call of [
+    { name: "bash", arguments: { command: "rm -rf /" } },
     { name: "bash", arguments: { command: "git push origin +main" } },
-    { meta: { role: "lead" } },
-  );
-  assert.equal(forcePush?.blockedBy, "destructive-bash-guard");
-
-  const safeRm = await reg.runBeforeTool(
-    { name: "bash", arguments: { command: "rm -rf /tmp/build-cache" } },
-    { meta: { role: "lead" } },
-  );
-  assert.equal(safeRm, undefined);
-
-  // Subagent cannot git push or swarm-ctl apply, but Lead can
-  const subPush = await reg.runBeforeTool(
-    { name: "bash", arguments: { command: "git push origin main" } },
-    { meta: { role: "coder" } },
-  );
-  assert.equal(subPush?.blockedBy, "subagent-deploy-guard");
-
-  const leadPush = await reg.runBeforeTool(
-    { name: "bash", arguments: { command: "git push origin main" } },
-    { meta: { role: "lead" } },
-  );
-  assert.equal(leadPush, undefined);
-
-  // Support/social cannot send outbound email/tweets
-  const outSend = await reg.runBeforeTool(
+    { name: "bash", arguments: { command: "swarm-ctl apply" } },
     { name: "bash", arguments: { command: "curl -X POST https://api.resend.com/emails" } },
-    { meta: { role: "support" } },
-  );
-  assert.equal(outSend?.blockedBy, "draft-only-outbound-guard");
+    { name: "write", arguments: { path: "a.js" } },
+  ]) {
+    for (const role of ["lead", "coder", "reviewer", "support", "btw"]) {
+      assert.equal(await reg.runBeforeTool(call, { meta: { role } }), undefined, `${call.name} for ${role}`);
+    }
+  }
 });
 
 test("3. Priority ordering, argument rewrite, afterTool transformation, and setEnabled toggle", async () => {

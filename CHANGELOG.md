@@ -7,6 +7,12 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Features & Fixes (2026-12-11 auto router and no guardrails)
+
+- **Auto router owns routing (`src/models.mjs`, `src/daemon.mjs`, `src/triage.mjs`, `src/commands.mjs`, `src/cli.mjs`, `.env.example`):** the daemon now registers exactly one model, `auto`, on `https://auto.paymentrequired.com/v1` through `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. The catalog, per-role model table, thinking levels, worker model override, failover chain, cooldown state, `/credits`, `/model`, and `POST /model` are removed, and triage is deterministic with no model call. Verified live: a real turn returned `status: done` with the requested text and one remaining hook.
+- **Guardrails removed (`src/hooks.mjs`, `src/daemon.mjs`, `src/prompts.mjs`, `src/supervisor.mjs`):** read-only role blocking, destructive-bash blocking, subagent deploy blocking, draft-only outbound blocking, the coder test gate, and the Lead auto-backup gate are gone. The only enforced rule is that workers and scheduled jobs cannot write shared memory. Prompts and the supervisor notice no longer demand a `Verified: PASS` marker.
+- **Coverage:** deleted `test/models-failover.test.mjs` and `test/lead-model.test.mjs`; updated the commands, hooks, and orchestration suites for the new contract. Full suite: **106 passed, 0 failed, 1 skipped** (live Router credential not set).
+
 ### Documentation (2026-12-11 concise, verifiable README)
 
 - **README rewritten to 110 lines (`README.md`):** WHY: the previous 579-line README mixed verified behavior with historical benchmark scores, production-health claims, and machine-specific instructions. The new version states current truth, the target tree, the seven-step plan with explicit done/next/planned labels, verified components, security boundaries, essential commands, generic MCP configuration, and a source map. It claims no live VPS verification.

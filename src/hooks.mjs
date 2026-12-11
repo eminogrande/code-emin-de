@@ -1,10 +1,8 @@
 /**
- * Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
+ * Lifecycle Hook Registry (`src/hooks.mjs`)
  *
- * Inspired by `system-on-an-agent` (`AddonManifest` / `AddonLoader`) + HF `safeagents`:
- * Policy, security guardrails, verification gates, and observability hooks live outside
- * `src/daemon.mjs` core orchestration behind explicit manifests (`id`, `description`,
- * `priority`, `events`, `enabled`).
+ * Observability and policy hooks live outside `src/daemon.mjs` core orchestration
+ * behind explicit manifests (`id`, `description`, `priority`, `events`, `enabled`).
  *
  * Supported deterministic lifecycle hooks:
  *   - `beforeTool(call, ctx)`  -> `{ block: string }` | `{ arguments: object }` | undefined
@@ -14,22 +12,6 @@
  */
 
 export const HOOK_EVENTS = Object.freeze(["beforeTool", "afterTool", "onYield", "onError"]);
-
-export const DESTRUCTIVE_BASH_RE =
-  /(?:\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+\/(?:\s|$|[;&|])|\brm\s+-[a-z]*f[a-z]*r[a-z]*\s+\/(?:\s|$|[;&|])|\bgit\s+push\s+(?:--force|-f|--delete)\b|\bgit\s+push\s+\S+\s+\+|\bgit\s+reset\s+--hard\b|\bmkfs\.|\bdd\s+if=.*of=\/dev\/|\bcurl\b.*\|\s*(?:ba)?sh\b|\b(?:authorized_keys|sshd_config|00-nuri-smartcard)\b|\bufw\s+disable\b)/i;
-
-export const OUTBOUND_SEND_RE =
-  /\b(sendmail|postfix|smtp|api\.resend\.com|api\.sendgrid\.com|api\.twitter\.com\/2\/tweets|x\.com\/i\/api|api\.linkedin\.com\/(?:v2|rest)\/(?:ugcPosts|posts)|open\.tiktokapis\.com\/v2\/post)\b/i;
-
-export const SWARM_CTL_DEPLOY_RE =
-  /\bswarm-ctl\s+(?:apply|reload|pull|rollback)\b/i;
-
-export const GIT_PUSH_RE = /\bgit\s+push\b/i;
-
-export const SUBAGENT_DEPLOY_RE =
-  /\b(swarm-ctl\s+(?:apply|reload|pull|rollback)|git\s+push)\b/i;
-
-export const READONLY_ROLES = Object.freeze(new Set(["btw", "reviewer", "planner"]));
 
 export function validateHookManifest(def) {
   if (!def || typeof def !== "object") {
@@ -229,32 +211,15 @@ export class HookRegistry {
 }
 
 /**
- * Built-in deterministic security & invariant guardrails (zero LLM tokens, <1ms evaluation).
+ * The only built-in hook left: workers and scheduled jobs stay read-only for
+ * shared memory. Every other command guard was removed by request; agents may
+ * delete, push, and deploy freely.
  */
-export function createBuiltinGuardHooks({
-  onYieldHardTestGate = null,
-  onYieldAutoBackupGate = null,
-} = {}) {
-  const hooks = [
-    {
-      id: "readonly-role-guard",
-      description: "Blocks file writes/edits for read-only roles (btw, reviewer, planner) and security-preset orchestrators, and bash for /btw side-chat",
-      priority: 10,
-      events: ["beforeTool"],
-      beforeTool(call, { meta }) {
-        const role = meta?.role || "lead";
-        const isSecurityOrch = role === "orchestrator" && meta?.preset === "security";
-        if ((READONLY_ROLES.has(role) || isSecurityOrch) && (call.name === "write" || call.name === "edit")) {
-          return { block: `Role '${isSecurityOrch ? "security-orchestrator" : role}' is strictly read-only.` };
-        }
-        if (role === "btw" && call.name === "bash") {
-          return { block: "Side-chat (/btw) cannot execute shell commands." };
-        }
-      },
-    },
+export function createBuiltinGuardHooks() {
+  return [
     {
       id: "optmem-lead-only-guard",
-      description: "Enforces OptMem orchestrator-only writer invariant: subagent workers cannot call memory_note directly (lead and named orchestrators may write via serialized OptMem)",
+      description: "Shared memory is written only by the master Lead and named orchestrators; workers and jobs stay read-only",
       priority: 20,
       events: ["beforeTool"],
       beforeTool(call, { meta }) {
@@ -266,81 +231,5 @@ export function createBuiltinGuardHooks({
         }
       },
     },
-    {
-      id: "destructive-bash-guard",
-      description: "Blocks destructive shell commands (rm -rf /, force-push, reset --hard, sshd/ufw edits, curl|sh)",
-      priority: 30,
-      events: ["beforeTool"],
-      beforeTool(call) {
-        if (call.name !== "bash") return;
-        const cmd = String(call.arguments?.command || "");
-        if (DESTRUCTIVE_BASH_RE.test(cmd)) {
-          return {
-            block: `Blocked destructive command (${cmd.slice(0, 80)}). Requires human smartcard SSH confirmation.`,
-          };
-        }
-      },
-    },
-    {
-      id: "subagent-deploy-guard",
-      description: "Prevents subagents from running swarm-ctl apply/reload/rollback or git push directly (repo/ops orchestrators may git push their own repo)",
-      priority: 40,
-      events: ["beforeTool"],
-      beforeTool(call, { meta }) {
-        const role = meta?.role || "lead";
-        if (call.name !== "bash" || role === "lead") return;
-        const cmd = String(call.arguments?.command || "");
-        if (SWARM_CTL_DEPLOY_RE.test(cmd)) {
-          return {
-            block:
-              "Only General Lead may run `swarm-ctl apply/reload/pull/rollback`; notify Lead via `bus_send` once tests pass.",
-          };
-        }
-        const canPushRepo = role === "orchestrator" && (meta?.preset === "repo" || meta?.preset === "ops");
-        if (!canPushRepo && GIT_PUSH_RE.test(cmd)) {
-          return {
-            block:
-              "Subagents must not run `swarm-ctl apply/reload` or `git push` directly; notify Lead via `bus_send` once tests pass.",
-          };
-        }
-      },
-    },
-    {
-      id: "draft-only-outbound-guard",
-      description: "Blocks outbound email/SMTP/social API shell sends for draft-only roles (support, social, marketing preset)",
-      priority: 50,
-      events: ["beforeTool"],
-      beforeTool(call, { meta }) {
-        const role = meta?.role || "lead";
-        if (call.name !== "bash") return;
-        const cmd = String(call.arguments?.command || "");
-        const isDraftOnly = role === "support" || role === "social" || (role === "orchestrator" && meta?.preset === "marketing");
-        if (isDraftOnly && OUTBOUND_SEND_RE.test(cmd)) {
-          return { block: `Role '${role}' is draft-only; outbound sending is strictly prohibited.` };
-        }
-      },
-    },
   ];
-
-  if (typeof onYieldHardTestGate === "function") {
-    hooks.push({
-      id: "coder-hard-test-gate",
-      description: "Requires Verified: PASS and runs real syntax + unit tests before a coder worker may yield",
-      priority: 10,
-      events: ["onYield"],
-      onYield: onYieldHardTestGate,
-    });
-  }
-
-  if (typeof onYieldAutoBackupGate === "function") {
-    hooks.push({
-      id: "lead-auto-backup-gate",
-      description: "Automatically validates, commits, pushes, and reloads VPS self-repo changes when Lead yields",
-      priority: 20,
-      events: ["onYield"],
-      onYield: onYieldAutoBackupGate,
-    });
-  }
-
-  return hooks;
 }

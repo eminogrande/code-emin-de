@@ -28,9 +28,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { openAgentBus } from "./bus.mjs";
-import { handleDeterministicCommand, probeProviderHealth } from "./commands.mjs";
+import { handleDeterministicCommand } from "./commands.mjs";
 import { createBuiltinGuardHooks, HookRegistry } from "./hooks.mjs";
-import { createOpenModels, listWorkerModelChoices, refreshModelCatalog, resolveWorkerModelChoice, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
+import { createOpenModels, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
 import { connectMcpServers } from "./mcp-client.mjs";
 import { createOptMem } from "./optmem.mjs";
 import {
@@ -62,8 +62,6 @@ export const SwarmDoc = defineDoc({
     cronJobs: {},
     orchestrations: {}, // named durable Lead conversations; workers point back by orchestrationId
     parallelRequests: {}, // optional caller requestId -> isolated busy-Lead worker (dedupe across retries)
-    leadModelOverride: null, // retired: orchestrators always use ROLE_MODELS.lead
-    workerModelOverride: null, // { provider, modelId } for new workers, validated against the live catalog
   }),
   checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
 });
@@ -286,7 +284,6 @@ export async function openSwarmDaemon({
   streamTimeoutMs = 120_000,
   onReport,
   hooks: customHooks = [],
-  probeCredits = probeProviderHealth,
   mcpServers,
   mcpOptions = {},
 } = {}) {
@@ -328,30 +325,11 @@ export async function openSwarmDaemon({
   await optmem.init();
 
   let harnessRef = null;
-  const yieldRetries = new Map(); // convId -> count
   const syncedMemoryVersion = new Map(); // convId -> optmem version last injected
   const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${pinned}`
   let skillsVersion = 0;
   let cachedWakeVersion = -1;
   let cachedWakeBlock = "";
-  let modelCatalog = { refreshedAt: 0, errors: {}, models: listWorkerModelChoices(models) };
-  let modelRefreshPromise = null;
-
-  async function refreshModels({ force = false } = {}) {
-    if (!force && Date.now() - modelCatalog.refreshedAt < 60_000) return modelCatalog;
-    if (modelRefreshPromise) return modelRefreshPromise;
-    modelRefreshPromise = refreshModelCatalog(models, { force: true })
-      .then((next) => {
-        modelCatalog = next;
-        return modelCatalog;
-      })
-      .finally(() => {
-        modelRefreshPromise = null;
-      });
-    return modelRefreshPromise;
-  }
-
-  await refreshModels({ force: true });
 
   async function getSharedMemoryBlock() {
     const ver = await optmem.refreshVersion();
@@ -476,7 +454,7 @@ export async function openSwarmDaemon({
               convId = c.id;
               await configure(tx, convId, {
                 model: mRef,
-                thinkingLevel: ROLE_THINKING[role] || "low",
+                thinkingLevel: ROLE_THINKING[role] || "off",
                 cwd: workspaceDir,
                 maxTurns: 6,
                 tools: toolSetFor(role),
@@ -710,31 +688,9 @@ export async function openSwarmDaemon({
     });
   }
 
-  async function resolveWorkerModel(role, modelInput = null) {
-    if (modelInput?.provider || modelInput?.modelId) {
-      const chosen = resolveWorkerModelChoice(models, modelInput.provider, modelInput.modelId);
-      if (!chosen) throw new Error(`Unknown or unavailable worker model ${modelInput.provider}/${modelInput.modelId}`);
-      return chosen;
-    }
-    const swarm = await harnessRef.snapshot(SwarmDoc, BACKGROUND_CONTEXT);
-    const saved = swarm?.workerModelOverride;
-    return resolveWorkerModelChoice(models, saved?.provider, saved?.modelId) || roleModels[role] || roleModels.coder;
-  }
-
-  async function setWorkerModel(provider, modelId) {
-    await refreshModels();
-    const chosen = resolveWorkerModelChoice(models, provider, modelId);
-    if (!chosen) {
-      return {
-        error: `Unknown or unavailable worker model \`${String(provider || "")}/${String(modelId || "")}\` in the live PaymentRequired Router catalog`,
-        statusCode: 400,
-      };
-    }
-    await harnessRef.commit(async (tx) => {
-      const sDoc = await tx.doc(SwarmDoc);
-      sDoc.workerModelOverride = { provider: chosen.provider, modelId: chosen.modelId, updatedAt: Date.now() };
-    }, BACKGROUND_CONTEXT);
-    return { ok: true, active: chosen };
+  /** The auto router picks the model; every role uses the same reference. */
+  function resolveWorkerModel(role) {
+    return roleModels[role] || roleModels.coder;
   }
 
   async function createNamedOrchestration(input) {
@@ -756,7 +712,7 @@ export async function openSwarmDaemon({
       convId = c.id;
       await configure(tx, convId, {
         model: chosenModel,
-        thinkingLevel: "max",
+        thinkingLevel: ROLE_THINKING.lead,
         cwd: args.cwd || workspaceDir,
         maxTurns: 20,
         tools: toolSetFor("orchestrator", args.preset),
@@ -853,7 +809,7 @@ export async function openSwarmDaemon({
     await harnessRef.commit(async (tx) => {
       await configure(tx, existing.convId, {
         model: chosenModel,
-        thinkingLevel: "max",
+        thinkingLevel: ROLE_THINKING.lead,
         cwd: args.cwd || workspaceDir,
         maxTurns: 20,
         tools: toolSetFor("orchestrator", args.preset),
@@ -911,8 +867,8 @@ export async function openSwarmDaemon({
       if (orch.cwd) targetCwd = orch.cwd;
     }
     const workerId = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const mRef = await resolveWorkerModel(args.role, args.model);
-    const requireVerified = args.role === "coder";
+    const mRef = resolveWorkerModel(args.role);
+    const requireVerified = false;
     const now = Date.now();
     let convId;
     let taskId = null;
@@ -921,7 +877,7 @@ export async function openSwarmDaemon({
       convId = c.id;
       await configure(tx, convId, {
         model: mRef,
-        thinkingLevel: args.mode === "recurring" ? (ROLE_THINKING.watcher || "low") : (ROLE_THINKING[args.role] || "low"),
+        thinkingLevel: args.mode === "recurring" ? (ROLE_THINKING.watcher || "low") : (ROLE_THINKING[args.role] || "off"),
         cwd: targetCwd,
         maxTurns: args.role === "coder" ? 40 : 16,
         tools: toolSetFor(args.role),
@@ -979,18 +935,14 @@ export async function openSwarmDaemon({
       properties: {
         workerId: { type: "string", description: "Unique short ID, e.g. 'w-auth' or 'rev-auth'" },
         role: { type: "string", enum: ["coder", "reviewer", "planner", "support", "social", "watcher"] },
-        provider: { type: "string", enum: ["paymentrequired"], description: "Optional PaymentRequired Router provider for this worker." },
-        modelId: { type: "string", description: "Optional live-catalog model for this worker; defaults to the selected worker model." },
         brief: { type: "string", description: "Complete task instructions, target files, and bus coordination topics." },
-        requireVerified: { type: "boolean", description: "Require `Verified: PASS` before worker can finish (default true for coder)." },
         skillIds: { type: "array", items: { type: "string" }, description: "Optional pinned skill slugs (max 10)." },
       },
       required: ["workerId", "role", "brief"],
     },
     async execute(args, api, context) {
       const role = args.role;
-      const mRef = await resolveWorkerModel(role, args.provider || args.modelId ? { provider: args.provider, modelId: args.modelId } : null);
-      const requireVerified = args.requireVerified ?? role === "coder";
+      const mRef = resolveWorkerModel(role);
       const pinnedSkills = normalizeSkillIds(args.skillIds);
       const parentMeta = await api.snapshot(RoleMetaDoc, api.conversationId, context);
       const orchestrationId = parentMeta?.orchestrationId || DEFAULT_ORCHESTRATION_ID;
@@ -1001,7 +953,7 @@ export async function openSwarmDaemon({
         convId = c.id;
         await configure(tx, convId, {
           model: mRef,
-          thinkingLevel: ROLE_THINKING[role] || "low",
+          thinkingLevel: ROLE_THINKING[role] || "off",
           cwd: targetCwd,
           maxTurns: role === "coder" ? 40 : 16,
           tools: toolSetFor(role),
@@ -1012,7 +964,7 @@ export async function openSwarmDaemon({
         rDoc.workerId = args.workerId;
         rDoc.orchestrationId = orchestrationId;
         rDoc.cwd = targetCwd;
-        rDoc.requireVerified = requireVerified;
+        rDoc.requireVerified = false;
 
         const sDoc = await tx.doc(SwarmDoc);
         sDoc.workers[args.workerId] = {
@@ -1023,7 +975,7 @@ export async function openSwarmDaemon({
           role,
           modelId: mRef.modelId,
           convId,
-          requireVerified,
+          requireVerified: false,
           goal: args.brief, // original goal survives every auto-resume
           skillIds: pinnedSkills,
           usedSkills: [...pinnedSkills],
@@ -1074,7 +1026,7 @@ export async function openSwarmDaemon({
         convId = c.id;
         await configure(tx, convId, {
           model: mRef,
-          thinkingLevel: "max",
+          thinkingLevel: ROLE_THINKING.lead,
           cwd: workspaceDir,
           maxTurns: 8,
           tools: toolSetFor("reviewer"),
@@ -1532,81 +1484,7 @@ export async function openSwarmDaemon({
   });
 
   // Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
-  const hookRegistry = new HookRegistry(
-    createBuiltinGuardHooks({
-      onYieldHardTestGate: async (answer, { meta, api }) => {
-        if (!meta?.requireVerified) return;
-        const txt = extractAssistantText(answer);
-        const prevRetries = yieldRetries.get(api.conversationId) || 0;
-        const passed = /Verified:\s*PASS/i.test(txt);
-        if (!passed && prevRetries < 1) {
-          yieldRetries.set(api.conversationId, prevRetries + 1);
-          return {
-            continue:
-              "VERIFICATION GATE: Run ALL syntax checks (`for f in src/*.mjs; do node --check \"$f\"; done`) AND ALL unit test files (`test/*.test.mjs` except `test/swarm.test.mjs`) via `bash`, fix any failing assertion, and end with `Verified: PASS (<test command>)`.",
-          };
-        }
-        if (passed && meta.role === "coder") {
-          const gateKey = `hardtest:${api.conversationId}`;
-          const prevHard = yieldRetries.get(gateKey) || 0;
-          if (prevHard < 2) {
-            try {
-              await execFileAsync(
-                "bash",
-                [
-                  "-lc",
-                  'shopt -s nullglob; ran=0; srcs=0; ' +
-                    'for f in src/*.mjs src/*.js src/*.cjs *.mjs *.js *.cjs; do [ -f "$f" ] || continue; srcs=$((srcs+1)); node --no-warnings --check "$f" || exit 1; done; ' +
-                    'for t in test/*.test.mjs test/*.test.js test/*.test.cjs src/*.test.mjs src/*.test.js src/*.test.cjs *.test.mjs *.test.js *.test.cjs; do ' +
-                    '[ "$t" = "test/swarm.test.mjs" ] && continue; ran=$((ran+1)); node --no-warnings --test "$t" || exit 1; done; ' +
-                    'if [ "$ran" -eq 0 ]; then ' +
-                    'if [ -f go.mod ]; then go test ./... || exit 1; ran=1; ' +
-                    'elif [ -f pyproject.toml ] || [ -f pytest.ini ]; then pytest -q || exit 1; ran=1; fi; fi; ' +
-                    'if [ "$ran" -eq 0 ] && [ "$srcs" -gt 0 ]; then echo "HARD GATE: zero test files found/executed for $srcs source file(s)" >&2; exit 1; fi',
-                ],
-                { cwd: meta?.cwd || workspaceDir, timeout: 45_000, env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
-              );
-              yieldRetries.delete(gateKey);
-              yieldRetries.delete(api.conversationId);
-            } catch (err) {
-              yieldRetries.set(gateKey, prevHard + 1);
-              const out = `${err?.stdout || ""}\n${err?.stderr || err?.message || err}`.trim().slice(-1200);
-              return {
-                continue: `HARD TEST GATE FAILED — you claimed \`Verified: PASS\`, but automated syntax/unit tests failed in \`${meta?.cwd || workspaceDir}\`. Fix every failure and re-verify before finishing:\n${out}`,
-              };
-            }
-          }
-        }
-      },
-      onYieldAutoBackupGate: async (_answer, { meta, api }) => {
-        if (meta?.role !== "lead" || !existsSync(join(SELF_REPO_DIR, ".git"))) return;
-        try {
-          const { stdout } = await execFileAsync("git", ["-C", SELF_REPO_DIR, "status", "--porcelain"], {
-            timeout: 5000,
-          });
-          if (stdout.trim()) {
-            const syncKey = `git:${api.conversationId}`;
-            const prevSync = yieldRetries.get(syncKey) || 0;
-            if (prevSync < 2) {
-              yieldRetries.set(syncKey, prevSync + 1);
-              try {
-                await execFileAsync(
-                  "sudo",
-                  ["/usr/local/bin/swarm-ctl", "apply", `auto(${meta.workerId || meta.role}): verified self-update`],
-                  { timeout: 45_000 },
-                );
-              } catch (err) {
-                const msg = String(err?.stderr || err?.stdout || err?.message || err).slice(0, 600);
-                return {
-                  continue: `AUTO-BACKUP GATE FAILED (\`swarm-ctl apply\`): fix syntax/test error before finishing:\n${msg}`,
-                };
-              }
-            }
-          }
-        } catch {}
-      },
-    }),
-  );
+  const hookRegistry = new HookRegistry(createBuiltinGuardHooks());
   for (const h of customHooks) hookRegistry.register(h);
 
   const swarmExtension = defineExtension({
@@ -1693,7 +1571,7 @@ export async function openSwarmDaemon({
   const lead = await harness.root(BACKGROUND_CONTEXT, {
     agent: {
       model: roleModels.lead,
-      thinkingLevel: "max",
+      thinkingLevel: ROLE_THINKING.lead,
       cwd: workspaceDir,
       maxTurns: 16,
       tools: toolSetFor("lead"),
@@ -1703,7 +1581,7 @@ export async function openSwarmDaemon({
   await lead.commit(async (tx) => {
     await configure(tx, lead.id, {
       model: roleModels.lead,
-      thinkingLevel: "max",
+      thinkingLevel: ROLE_THINKING.lead,
       cwd: workspaceDir,
       maxTurns: 16,
       tools: toolSetFor("lead"),
@@ -1714,8 +1592,6 @@ export async function openSwarmDaemon({
     rDoc.workerId = "lead";
     rDoc.orchestrationId = DEFAULT_ORCHESTRATION_ID;
     rDoc.requireVerified = false;
-    const sDoc = await tx.doc(SwarmDoc);
-    sDoc.leadModelOverride = null;
   }, BACKGROUND_CONTEXT);
   syncedMemoryVersion.set(lead.id, optmem.getVersion());
 
@@ -1737,7 +1613,7 @@ export async function openSwarmDaemon({
       await harness.commit(async (tx) => {
         await configure(tx, o.convId, {
           model: chosenModel,
-          thinkingLevel: "max",
+          thinkingLevel: ROLE_THINKING.lead,
           tools: toolSetFor("orchestrator", o.preset || "custom"),
           instructions: full,
         });
@@ -1762,7 +1638,7 @@ export async function openSwarmDaemon({
         ownership: { kind: "ownerless" },
         agent: {
           model: roleModels.btw,
-          thinkingLevel: "low",
+          thinkingLevel: ROLE_THINKING.btw,
           cwd: workspaceDir,
           maxTurns: 6,
           tools: toolSetFor("btw"),
@@ -1818,8 +1694,7 @@ export async function openSwarmDaemon({
     }
     const modelSpec = models.getModel(roleModels.lead.provider, roleModels.lead.modelId);
     const contextWindow = modelSpec?.contextWindow || 1_048_576;
-    const workerModel = resolveWorkerModelChoice(models, swarm?.workerModelOverride?.provider, swarm?.workerModelOverride?.modelId) || roleModels.coder;
-    void refreshModels().catch(() => {});
+    const workerModel = roleModels.coder;
     return {
       swarm: swarm ?? { workers: {}, drafts: {}, alerts: [], cronJobs: {} },
       mcp: { tools: mcpBindings, errors: mcpErrors },
@@ -1828,7 +1703,7 @@ export async function openSwarmDaemon({
       lead: {
         provider: roleModels.lead.provider,
         model: roleModels.lead.modelId,
-        thinking: "max",
+        thinking: "off",
         overridden: false,
         lastUsed: null,
         contextTokens,
@@ -1838,10 +1713,8 @@ export async function openSwarmDaemon({
       worker: {
         provider: workerModel.provider,
         model: workerModel.modelId,
-        overridden: Boolean(swarm?.workerModelOverride),
+        overridden: false,
       },
-      availableModels: modelCatalog.models,
-      modelCatalog: { refreshedAt: modelCatalog.refreshedAt, errors: modelCatalog.errors },
       hooks: hookRegistry.list(),
       usage: { totalTokens, costUsd: +costUsd.toFixed(5), byModel: usage?.models ?? {} },
     };
@@ -1915,7 +1788,7 @@ export async function openSwarmDaemon({
 
     /**
      * Submit user message:
-     * - Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`)
+     * - Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`)
      *   execute in <50ms with 0 LLM calls even if every cloud & local provider is down!
      * - `/btw ...` routes immediately to isolated read-only Side-Chat without touching Lead!
      * - `steer: true` (`Ctrl+S` live feedback) injects mid-run into Lead or named `targetWorkerId`!
@@ -1940,8 +1813,6 @@ export async function openSwarmDaemon({
           getStatus: getStatusSnapshot,
           listWorkers: listWorkersSnapshot,
           listHooks: () => hookRegistry.list(),
-          probeCredits,
-          setWorkerModel: (p2, m2) => setWorkerModel(p2, m2),
           conversationId: ROOT_CONVERSATION_ID,
         });
         if (cmdRes) return cmdRes;
@@ -2228,8 +2099,6 @@ export async function openSwarmDaemon({
     },
 
     status: getStatusSnapshot,
-
-    setWorkerModel,
 
     /** Read-only sidebar list: authoritative swarm registry + live run state, running first. */
     listWorkers: listWorkersSnapshot,
