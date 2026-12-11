@@ -4,7 +4,7 @@ A durable, self-hosting, **open-weights-only** multi-agent coding, review, memor
 
 > **Never guess, never trust vibes — measure every prompt byte, harness invariant, failover hop, and hardware dollar against real benchmarks.**
 
-Live deployment: `https://agent.emin.de` (with `https://code.emin.de` running in parallel via multi-origin `WEBAUTHN_ORIGINS` Passkey isolation; Ubuntu 24.04 LTS, 4 vCPU Skylake / 7.6 GiB RAM, hardware Passkey / FIDO2 Smartcard auth, `0` bearer tokens, one PaymentRequired Router endpoint). Login and chat use a transparent inline 🤔 SVG favicon, so no extra asset request or opaque background. Chat tables scroll instead of splitting words, and tinted **You** bubbles plus **Kimi** labels keep message authorship obvious. Bubbles stay tight with no extra blank lines (`compactBreaks()` strips inter-block/void-tag newlines while keeping in-paragraph breaks and code blocks byte-exact, and `.m.u` resets first/last-child margins). Rapid Enter/submit messages receive unique request IDs and run independently when Lead is busy; only explicit Ctrl/Cmd+S steers the active Lead turn.
+Deployment is **CLI-only**: `swarmd` runs on Ubuntu 24.04 LTS (4 vCPU Skylake / 7.6 GiB RAM) and exposes one `0600` Unix socket, reached through the `swarm` CLI over hardware Nuri-card SSH. There is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. The daemon uses one PaymentRequired Router endpoint and `0` bearer tokens.
 
 ---
 
@@ -21,7 +21,7 @@ Live deployment: `https://agent.emin.de` (with `https://code.emin.de` running in
 5. [Deterministic Zero-LLM Slash Commands (`src/commands.mjs`)](#5-deterministic-zero-llm-slash-commands-srccommandsmjs)
 6. [Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)](#6-out-of-core-guardrail--lifecycle-hook-registry-srchooksmjs)
 7. [Open-Weights Role Roster & Hard Invariants](#7-open-weights-role-roster--hard-invariants)
-8. [Security Model — Zero Bearer Tokens & Hardware Smartcard Auth](#8-security-model--zero-bearer-tokens--hardware-smartcard-auth)
+8. [Security Model — Unix Socket & Hardware Smartcard SSH](#8-security-model--unix-socket--hardware-smartcard-ssh)
 9. [Quickstart, Commands & Testing](#9-quickstart-commands--testing)
 10. [Repository Map & Deep-Dive Docs](#10-repository-map--deep-dive-docs)
 11. [Handover & Verified State](#11-handover--verified-state)
@@ -44,19 +44,18 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 ## 2. Architecture at a Glance
 
 ```text
-                    ┌─────────────────────────────────────────────────────┐
-                    │  Browser (https://code.emin.de — Solarized Light)   │
-                    │  Hardware Passkey / FIDO2 Smartcard Only (0 tokens) │
-                    └──────────────────────────┬──────────────────────────┘
-                                               │ HTTPS + HttpOnly Session Cookie
-                                               ▼
-                    ┌─────────────────────────────────────────────────────┐
-                    │  Web UI Server (src/web.mjs — 127.0.0.1:3001)       │
-                    │  GFM Markdown + Highlight + Sanitized Mermaid SVG   │
-                    │  Click-to-Sign Smartcard SSH Bridge (127.0.0.1:4199)│
-                    └──────────────────────────┬──────────────────────────┘
-                                               │ 0600 Unix Socket (swarm.sock)
-                                               ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│  Operator terminal                                                   │
+│  `swarm` CLI + direct Nuri-card SSH (no browser, no bridge service)  │
+└─────────────────────────────────┬────────────────────────────────────┘
+                                  │ sk-ecdsa-sha2-nistp256@openssh.com
+                                  ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│  VPS / Docker host                                                   │
+│  sshd → `swarm` CLI → 0600 Unix socket (no daemon TCP listener)      │
+└─────────────────────────────────┬────────────────────────────────────┘
+                                  │ unix:/home/swarm/.pi-durable/swarm.sock
+                                  ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │  pi-durable Swarm Daemon (src/daemon.mjs + @earendil-works/pi-durable@1.5.2)         │
 │                                                                                      │
@@ -64,7 +63,7 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 │  │ 1. Deterministic Zero-LLM Commands    │   │ 2. Out-of-Core Guardrail Hooks     │  │
 │  │    src/commands.mjs (<50ms, 0 tokens) │   │    src/hooks.mjs (fail-closed)     │  │
 │  │    /help /status /workers /hooks      │   │    • readonly-role-guard           │  │
-│  │    /credits (live 3-tier health probe)│   │    • optmem-lead-only-guard        │  │
+│  │    /credits (single-router probe)     │   │    • optmem-lead-only-guard        │  │
 │  └──────────────────┬────────────────────┘   │    • destructive-bash-guard        │  │
 │                     │ (non-command text)     │    • subagent-deploy-guard         │  │
 │                     ▼                        │    • draft-only-outbound-guard     │  │
@@ -88,11 +87,11 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 
 ## 3. Empirical Evidence — Why We Do What
 
-Every major design choice in this repository has a reproducible benchmark receipt in [`docs/`](docs/).
+Every major design choice in this repository has a reproducible benchmark receipt in [`docs/`](docs/). Episode names and descriptions below are historical receipts; some measured the former browser UI, which is no longer part of this repository.
 
 ### 3.1 Prompt Floor & Zero Skill-Leak Rule
 
-- **What we do:** Every agent role shares the exact 4-line, **486-byte (`~116`-token)** prompt floor in `config/APPEND_SYSTEM.md` (`V3_CAVEMAN_ADHD`), enforced by unit test `test/swarm.test.mjs#1`. External skill auto-injection is permanently disabled (`enableSkills: false` / `--no-skills --no-prompt-templates`).
+- **What we do:** Every agent role shares the exact **612-byte (`~153`-token)** V12 prompt floor in `config/APPEND_SYSTEM.md` (`V3_CAVEMAN_ADHD`), enforced by unit test `test/swarm.test.mjs#1`. External skill auto-injection is permanently disabled (`enableSkills: false` / `--no-skills --no-prompt-templates`).
 - **Why:**
   1. During our `ep3` harness audit, leaving default skills enabled injected **6,700+ tokens** of unrelated skill descriptions into every turn, causing `pi-cli` to score **`0/100` (FAIL)**. Adding `--no-skills` immediately jumped the exact same model on the exact same task to **`87.67/100` (PASS)**.
   2. Tight, imperative constraints ("reuse first", "minimum code/files/tools", "keep exact syntax, negations, tests and security") reduce unnecessary verbosity and token burn without sacrificing edge-case rigor.
@@ -159,19 +158,19 @@ Implemented in [`src/models.mjs`](src/models.mjs) and tested in [`test/models-fa
 https://router.paymentrequired.com/v1
   ├─ GET  /models                 live OpenRouter-compatible catalog
   ├─ GET  /models/:id             exact model metadata
-  ├─ POST /chat/completions       nuri_sk_* token OR permissionless x402 / MPP
+  ├─ POST /chat/completions       nuri_sk_* token OR router-side permissionless x402 / MPP
   └─ POST /auto/chat/completions  router-managed smart tier selection
 ```
 
 - **Upstreams stay private:** LLMGateway, AllModels, DeepSeek, and other providers can be used inside the router, but the coding tool has no direct URLs, provider registrations, or credentials for them. No direct local-model provider is registered.
-- **Live inventory:** the catalog refreshes at startup and in the background every 60 seconds. A successful response replaces stale fallback IDs exactly; provider-reported context/output limits drive both runtime validation and the worker dropdown. Failed refreshes retain the last known inventory and surface the error.
+- **Live inventory:** the catalog refreshes at startup and in the background every 60 seconds. A successful response replaces stale fallback IDs exactly; provider-reported context/output limits drive runtime validation and model selection. Failed refreshes retain the last known inventory and surface the error.
 - **Fixed orchestrators:** General, named orchestrators, planners, and reviewers always use `paymentrequired/k3.1-pro`, `max` reasoning, and `1,048,576` context. Saved orchestrator overrides are cleared on restart.
-- **Worker choice:** the dropdown selects the default model for new workers, persisted in `SwarmDoc.workerModelOverride`. Per-worker `modelId` overrides are also validated against the live catalog.
+- **Worker choice:** `/model` (or `POST /model` on the Unix socket) sets the default model for new workers, persisted in `SwarmDoc.workerModelOverride`. Per-worker `modelId` overrides are also validated against the live catalog.
 - **Router-only failover:** quota/billing/`5xx`/network failures retry only equivalent models inside this router, with five-minute per-model cooldowns. Kimi K3.1 Pro can fail over to Kimi K3.1 Pro Highspeed. HTTP `413` is not blindly retried.
 
 ### Access token or permissionless payment
 
-Use an owner-issued `nuri_sk_*` friend token as `ROUTER_PAYMENTREQUIRED_API_KEY`, or make the same OpenRouter-compatible call with an x402 or MPP client and no API token. Owners create/revoke friend tokens on the router host with `router-auth key add <name>` and `router-auth key revoke <key-id>`; plaintext is shown once and only its hash is stored.
+Use an owner-issued `nuri_sk_*` friend token as `ROUTER_PAYMENTREQUIRED_API_KEY`, or let a router client make the same OpenRouter-compatible call with router-side x402 or MPP and no API token. Owners create/revoke friend tokens on the router host with `router-auth key add <name>` and `router-auth key revoke <key-id>`; plaintext is shown once and only its hash is stored.
 
 ```sh
 curl https://router.paymentrequired.com/v1/chat/completions   -H "Authorization: Bearer $ROUTER_PAYMENTREQUIRED_API_KEY"   -H "Content-Type: application/json"   -d model:k3.1-pro
@@ -189,13 +188,13 @@ Inspired by `system-on-an-agent`'s rule-based control plane: operational command
 | `/status` | `0` | Reports active Lead provider/model, busy/idle state, context window usage (`%`), total session tokens & USD spend, live tasks, workers, pending drafts, and forever-watchers. |
 | `/workers` | `0` | Lists every registered worker sorted running-first with role, model, phase/status, and turn count (`turns/maxTurns`). |
 | `/hooks` | `0` | Lists all registered out-of-core guardrail & lifecycle hooks with enabled status, priority, events, and live `calls / blocks / continues / errors` counters. |
-| `/model [paymentrequired modelId]` | `0` | Shows or selects the default model for new workers from the live PaymentRequired Router catalog. Durable in `SwarmDoc.workerModelOverride`; unavailable IDs and other providers are rejected. |
+| `/model [<provider> <modelId>]` | `0` | Shows or changes the default model for new workers; usage is `/model paymentrequired k3.1-pro`. Durable in `SwarmDoc.workerModelOverride`; unavailable IDs and other providers are rejected. |
 | `/credits` | `0` | Runs a zero-token `GET /v1/models` probe against `router.paymentrequired.com`, reporting exact HTTP status and latency. |
 
-**Worker model dropdown (`#statusBar`)** — the status bar shows a fixed read-only `Orchestrator · Kimi K3.1 Pro · 1M · max` label plus a live worker `<select>`. Changes use `POST /api/model` (passkey-session only) → daemon `POST /model`, validated against the current router registry. The choice applies only to new workers, survives restarts, and never changes an orchestrator or an existing worker. Refresh failures retain the previous choices and expose an inline error.
+**Worker model choice** — `/model paymentrequired <modelId>` (or `POST /model { provider, modelId }` on `swarm.sock`) is validated against the current router registry and stored in `SwarmDoc.workerModelOverride`. The choice applies only to new workers, survives restarts, and never changes an orchestrator or an existing worker. Invalid IDs and other providers are rejected.
 
 **LLM-routed slash commands** (intentionally go through models):
-- `/btw <question>` — Routes to an isolated read-only side-chat conversation (`deepseek-v4.1-flash-1017`) without blocking or interrupting Lead.
+- `/btw <question>` — Routes to an isolated read-only side-chat conversation (`deepseek-v4.1-flash-abliterated`) without blocking or interrupting Lead.
 - `/reinforce [quick|<candidate>]` — Starts an isolated Docker replay tournament and notifies Lead on completion.
 
 ---
@@ -255,7 +254,7 @@ const daemon = await openSwarmDaemon({
 
 ## 7. Open-Weights Role Roster & Hard Invariants
 
-Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`). General, named orchestrators, planners, and reviewers always use **`paymentrequired/k3.1-pro` with `max` reasoning and 1M context**; saved orchestrator overrides are cleared on restart. Workers default to the IDs below unless the live worker dropdown or a per-worker override selects another model. Worker thinking defaults to **`"low"`** for fast execution, and failover stays inside the PaymentRequired Router.
+Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING`). General, named orchestrators, planners, and reviewers always use **`paymentrequired/k3.1-pro` with `max` reasoning and 1M context**; saved orchestrator overrides are cleared on restart. Workers default to the IDs below unless `/model` or a per-worker override selects another model. Worker thinking defaults to **`"low"`** for fast execution, and failover stays inside the PaymentRequired Router.
 
 | Role | Default Open-Weights Model | Tools & Invariant |
 | :--- | :--- | :--- |
@@ -269,16 +268,15 @@ Configured in [`src/models.mjs`](src/models.mjs) (`ROLE_MODELS` + `ROLE_THINKING
 
 ---
 
-## 8. Security Model — Zero Bearer Tokens & Hardware Smartcard Auth
+## 8. Security Model — Unix Socket & Hardware Smartcard SSH
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full details and diagrams:
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full details:
 
-- **Zero bearer tokens & zero exposed daemon TCP ports:** `swarmd` binds only to a `0600` Unix domain socket (`swarm.sock`).
-- **Hardware-only SSH:** `sshd` accepts **only** FIDO2/Smartcard resident keys (`sk-ecdsa-sha2-nistp256@openssh.com` via `ACS ACR39U` / Nuri smartcard).
-- **Hardware-only Web UI (`https://code.emin.de`):** WebAuthn Passkeys only (`mac-touchid` + `nuri-card-acr39u` via local bridge `127.0.0.1:4199`), HttpOnly SameSite cookies, CSP + DOMPurify XSS sanitization on Markdown & Mermaid SVG.
-- **Click-to-Sign Smartcard SSH Bridge:** The VPS holds **zero** remote SSH private keys — running `ssh nuri.com` from the VPS pauses and pops a `[Sign with Smartcard]` / `[Deny]` prompt in the authenticated browser, signing on the physical card over `127.0.0.1:4199`.
+- **Zero bearer tokens & zero daemon TCP ports:** `swarmd` binds only to a `0600` Unix domain socket (`swarm.sock`). The CLI and MCP adapter reach it over that socket.
+- **Hardware-only SSH:** `sshd` accepts **only** FIDO2/Smartcard resident keys (`sk-ecdsa-sha2-nistp256@openssh.com` via `ACS ACR39U` / Nuri smartcard). The private key never leaves the card.
+- **No browser surface:** there is no web chat, passkey login, image upload, wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Operators use the terminal.
+- **Direct local Nuri-card SSH:** the tested local Docker path uses the PC/SC SecurityKey provider with `IdentityAgent=none` and `IdentitiesOnly=yes`; see [Direct local Nuri-card SSH](#direct-local-nuri-card-ssh).
 - **Append-only GitHub backup:** Force-pushes are blocked by `destructive-bash-guard`; rollbacks use `git revert`.
-- **Chat image attachments:** server-side strict re-validation in [`src/image-util.mjs`](src/image-util.mjs) — data-URL/base64 shape only, magic-byte sniff (a lying prefix cannot smuggle SVG/HTML), full PNG chunk framing (`IHDR`, `IDAT`, `IEND`) + zlib `inflateSync` verification (preventing malformed PNGs from poisoning conversation history), startup `sanitizeCorruptDurableImages(dbPath)` self-healing for `durable.sqlite`, 4 MB decoded + 20 MB body cap, header-derived pixel caps (16000 px side / 40 MP), content-addressed store under `<dataDir>/images`, and authenticated immutable `GET /api/image/:id` (32-hex id regex, no traversal, no public URL).
 
 ---
 
@@ -287,7 +285,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full details and diagrams
 ### Prerequisites
 
 - Node.js `>= 22.19.0` (uses built-in `node:sqlite` and `node:test`)
-- One owner-issued `nuri_sk_*` access token in `ROUTER_PAYMENTREQUIRED_API_KEY`. Permissionless x402/MPP callers do not need this token.
+- One owner-issued `nuri_sk_*` access token in `ROUTER_PAYMENTREQUIRED_API_KEY`
 
 ### Local / VPS Setup
 
@@ -296,38 +294,44 @@ cp .env.example .env              # set ROUTER_PAYMENTREQUIRED_API_KEY (chmod 60
 npm install
 ```
 
-`jsdom` is a **production dependency** because `src/markdown.mjs` imports it at runtime. Production deploys use `npm ci --omit=dev --ignore-scripts` and therefore retain it.
+Production deploys use `npm ci --omit=dev --ignore-scripts`. The daemon needs no browser assets; `src/markdown.mjs` is deleted, and `jsdom` remains only for the historical UI benchmark adapters in `src/harness-bench.mjs`. Start it locally with:
+
+```sh
+node src/cli.mjs serve
+```
+
+`swarmd` binds the `0600` Unix socket and opens no TCP port.
 
 ### PaymentRequired Router (`paymentrequired`)
 
-The only provider is `PaymentRequired Router` at **`https://router.paymentrequired.com/v1`**. Its public OpenRouter-compatible catalog determines which models are available; upstream providers and credentials remain private to the router. Kimi K3.1 Pro advertises `1,048,576` context and `65,536` max output tokens. The daemon refreshes this metadata instead of maintaining separate model lists in the browser.
+The only provider is `PaymentRequired Router` at **`https://router.paymentrequired.com/v1`**. Its public OpenRouter-compatible catalog determines which models are available; upstream providers and credentials remain private to the router. Kimi K3.1 Pro advertises `1,048,576` context and `65,536` max output tokens. The daemon refreshes this metadata instead of maintaining a separate model list.
 
 ```sh
 ROUTER_PAYMENTREQUIRED_BASE_URL=https://router.paymentrequired.com/v1
 ROUTER_PAYMENTREQUIRED_API_KEY=<nuri_sk_token>   # in .env only, never committed
 ```
 
-The orchestrator is always `k3.1-pro` with `max` reasoning. Worker defaults come from the dropdown or `MODEL_*` environment overrides and must exist in the live catalog. Router quota/billing/`5xx`/network failures can retry an equivalent model with per-model cooldowns; no request ever leaves the PaymentRequired Router for a direct upstream provider.
+The orchestrator is always `k3.1-pro` with `max` reasoning. Worker defaults come from `/model` or `MODEL_*` environment overrides and must exist in the live catalog. Router quota/billing/`5xx`/network failures can retry an equivalent model with per-model cooldowns; no request ever leaves the PaymentRequired Router for a direct upstream provider.
 
-### Typed Agent-Orchestrators & Grouped Sidebar
+### Typed Agent-Orchestrators & CLI Control
 
 **WHY:** one global Lead and a flat list cannot cleanly separate repo owners (`nuri-website`), draft-only marketers (`linkedin-marketer`, `tiktok-marketer`), and read-only security auditors (`security-review-agent`).
 Each named orchestration is a durable **Agent-Orchestrator** with a preset (`repo`, `marketing`, `security`, `ops`, `custom`), `group`, workspace-contained `cwd` (automatically inherited by every worker it spawns), optional `repoUrl`, and custom `instructions`. Every repo orchestrator receives live `[GIT_CONTEXT]` (`repo`, `branch`, `head`, `dirty`) on each turn, clarifies ambiguous/question prompts before spawning coding workers, and follows safe GitOps (tests + `CHANGELOG.md`/`README.md` + push to non-prod branch for human merge into `main`). The root orchestrator is bound directly to **`code-emin-de`** (`/opt/pi-durable-swarm`, owns `swarm-ctl` self-deploy); every other active session is a dedicated Git repo orchestrator (e.g. `nuri-website`, `router-paymentrequired-com`). Old or repoless orchestrations can be archived (`archived: true`) without losing SQLite history.
-`Repos` membership is derived from trusted durable bindings (`repo` preset, `repoUrl`, or a `cwd` other than the generic workspace), never from display names. Rebinding updates the existing registry record and conversation configuration in place, preserving its agent id, history, and identity; repo-less agents using the generic workspace remain in their normal domain.
+Orchestration membership is derived from trusted durable bindings (`repo` preset, `repoUrl`, or a `cwd` other than the generic workspace), never from display names. Rebinding updates the existing registry record and conversation configuration in place, preserving its agent id, history, and identity; repo-less agents using the generic workspace remain in their normal domain.
 Preset guardrails are deterministic (`src/hooks.mjs`): `security` is strictly read-only, `marketing` is draft-only (blocks email/X/LinkedIn/TikTok publish APIs), and `repo`/`ops` orchestrators may run non-force `git push` to trigger GitHub Actions while `swarm-ctl` self-deploy stays exclusive to `General`.
-Agents discover and delegate across domains via `list_agents` and `ask_agent`. The Solarized left sidebar (`Repos`) lists each Git repo directly with its live Git branch and state (`code-emin-de`, `nuri-website`, `router-paymentrequired-com`).
+Agents discover and delegate across domains via `list_agents` and `ask_agent`. `GET /orchestrations` lists each durable Lead with its repo binding and live Git state.
 
-**Chat-centric orchestration:** worker and job creation lives in the main chat — the Lead's `spawn_worker` and the daemon orchestration-worker tools create one-shot workers and recurring jobs from a normal message, so there is no creation form in the UI. **Normal Enter while General is busy starts an independent background task and returns its result to the same chat; Ctrl/Cmd+S steers the active turn instead.** There is no software worker-count cap, and archived or finished workers never block new tasks. Practical concurrency is bounded only by VPS memory, provider quotas, and spend. The right sidebar (`Active Jobs`) is a pure read/manage view of that repo's running workers, recurring jobs (with per-card skill badges + inline picker) and the archived drawer. Skills are selected exclusively via the left `Skills` panel checkboxes; there is no chip bar above the composer.
+**CLI orchestration:** worker and job creation lives in normal chat and CLI prompts — the Lead's `spawn_worker` and the daemon orchestration-worker tools create one-shot workers and recurring jobs. `POST /orchestrations`, `POST /orchestration-workers`, and `POST /orchestration-worker` are the direct Unix-socket equivalents; there is no creation form. `swarm ask "..."` while General is busy starts an independent background task and returns its result to the same conversation; `swarm steer <workerId> "..."` steers the active turn instead. There is no software worker-count cap, and archived or finished workers never block new tasks. Practical concurrency is bounded only by VPS memory, provider quotas, and spend.
 
-**Notification routing (hybrid, WHY):** a busy swarm drowns in `SUPERVISOR_START`/`SUPERVISOR_RESUME` chat entries, while real outcomes get lost. Start and resume are now durable-state only (right-panel status, never a chat or bus message). A worker's terminal event (`done`/`failed`/`exhausted`) goes in full detail to its **owning** conversation, and only when that conversation is idle; a busy owner gets only its own bus message and is never interrupted. General additionally receives exactly one ≤200-character digest line per terminal event of a project worker (`✓ nuri-website: worker w-x finished (168 tests) — details in that session`), submitted only when General is idle and otherwise sent bus-only to the Lead. Unknown owner ids fail closed instead of falling back into the General chat. The right panel shows the sanitized supervisor status plus a compact `↻n` resume counter (`src/supervisor.mjs`, `src/worker-meta.mjs`).
+**Notification routing (hybrid, WHY):** a busy swarm drowns in `SUPERVISOR_START`/`SUPERVISOR_RESUME` chat entries, while real outcomes get lost. Start and resume are durable-state only (`GET /status` and worker metadata, never a chat or bus message). A worker's terminal event (`done`/`failed`/`exhausted`) goes in full detail to its **owning** conversation, and only when that conversation is idle; a busy owner gets only its own bus message and is never interrupted. General additionally receives exactly one ≤200-character digest line per terminal event of a project worker (`✓ nuri-website: worker w-x finished (168 tests) — details in that session`), submitted only when General is idle and otherwise sent bus-only to the Lead. Unknown owner ids fail closed instead of falling back into the General chat. Supervisor status plus a compact `↻n` auto-resume count are exposed in worker metadata (`src/supervisor.mjs`, `src/worker-meta.mjs`).
 
 **Recommended workflow:** use General as the dispatcher and main control chat, with background workers for related or small independent tasks. Use a separate named orchestrator for each independent repo or long-running objective that needs its own durable context, working directory, and worker history. Do not create a new session for every tiny task, and do not force every project through one always-busy mega-orchestrator.
 
-- **One task:** a persistent worker conversation runs immediately and remains available for `Run now`.
+- **One task:** a persistent worker conversation runs immediately and remains available through `POST /orchestration-worker { action: "run" }`.
 - **Recurring:** durable `swarm.forever_work` uses `sleepUntil`: **zero model tokens while sleeping**,
   restart recovery, and the same worker conversation on every run.
 - **Safety:** intervals are 10 seconds–31 days, busy ticks are skipped instead of queued, pause/resume
-  is durable, roles are allowlisted, and private goals never appear in sidebar JSON.
+  is durable, roles are allowlisted, and private goals never appear in listing JSON.
 - **Limits:** 50 named orchestrations provide an organizational boundary. Workers have no software count cap;
   archived history never blocks creation, and practical concurrency is bounded by VPS memory, provider quotas,
   and spend. Workers spawned by an orchestration Lead inherit its ownership automatically.
@@ -335,39 +339,13 @@ Agents discover and delegate across domains via `list_agents` and `ask_agent`. T
 “Permanent” means durable identity, history, ownership, and schedule—not an infinite generation loop.
 Each recurring run is bounded and returns, keeping cost and concurrency explicit.
 
-### Zero-Bloat Reusable Skills (`src/skills.mjs` + Frontend Picker)
+### Zero-Bloat Reusable Skills (`src/skills.mjs` + CLI)
 
 Why separate from OptMem and never globally auto-injected: global skill dumps blew `ep3` context budgets (`87.67` → `0/100`), while OptMem's 275-char summary tree is built for cross-session facts rather than full SOP playbooks.
 - **Zero-bloat storage (`<dataDir>/skills/<slug>.md`):** dependency-free markdown playbooks with frontmatter (`name`, `description`, `updatedAt`). When no skills exist, prompt overhead is **0 bytes**. When skills exist, agents see only a compact 1-line `slug: description` index and call `list_skills` / `load_skill(slug)` on demand.
 - **Deterministic pinning + live visibility:** every session (`code-emin-de` + repo orchestrators) and recurring/one-shot worker tracks both `skillIds` (explicitly pinned) and `usedSkills` (pinned union on-demand `load_skill` calls). Only pinned skill bodies are injected into that conversation's instructions.
-- **Frontend controls:** the collapsible **Skills** panel in the left sidebar is the single place to create/edit/delete and pin skills (per-item `at session` checkbox plus a compact `used this session` marker for on-demand `load_skill` calls); recurring job cards keep pinned/loaded badges and their inline skill picker. No skills chip bar sits above the composer.
-Tests: `test/skills.test.mjs`, `test/skills-ui.test.mjs`, `test/orchestrations.test.mjs`, `test/worker-meta.test.mjs`.
-
-### Agent Wallet & Connected x402 / `treg.to` Tools (`src/x402.mjs`)
-
-- **Why:** Paid API calls (x402 USDC endpoints like `slop.paymentrequired.com` or PaymentRequired Vault, and `treg.to` routed tools) need hard per-call and daily USD spend caps, SSRF/origin restrictions, role isolation, and zero prompt overhead when no tools are enabled — while keeping wallet secrets strictly server-side (`0600`).
-- **1-click Passkey wallet connect:** `#walletCard` in the right sidebar connects to `wallet.paymentrequired.com` via a 2-step approval flow (`POST /api/wallet-connect`), persists the returned key atomically to `<dataDir>/wallet-key.secret` (`0600`, never returned to the browser), displays live USDC + Bitcoin (`BTC` / `sats`) balances (30s TTL cache + manual Refresh) and daily spend, and supports optional `PR_WALLET_KEY` / `X402_MAX_CALL_USD` (`0.25`) / `X402_DAILY_CAP_USD` (`2.00`) / `TREG_TOKEN` overrides.
-- **Connected Tools & fail-closed guardrails:** `<details id="x402Panel">` in the right sidebar provides quick-add presets (`slop`, `vault`, `treg`), inline create/edit, enable toggle, and delete persisted atomically to `<dataDir>/x402-tools.json` (`0600`). `formatX402ToolIndex` emits `0` bytes when no enabled tools exist. Agents get `wallet_balance`, `list_x402_tools`, and `x402_call` (restricted to `lead`, non-security/non-marketing `orchestrator`, `coder`, and `watcher`) gated by fail-closed `x402-spend-guard` (`priority: 55`) in `src/hooks.mjs`.
-Tests: `test/x402.test.mjs`, `test/x402-ui.test.mjs`, `test/hooks.test.mjs`.
-
-### Chat Composer Attachments (Drag-and-Drop / Copy-and-Paste Images & Files)
-
-There is no `Attach` button: simply **paste (`Ctrl/Cmd+V`)** or **drag-and-drop** anywhere on the page or composer:
-- **Images (`image/png|jpeg|webp|gif`, max 3 × 4 MB):** decoded in-browser via canvas and normalized to PNG (or JPEG `0.92` fallback if PNG > 4 MB), rendered as removable thumbnails in `#pending-images`, and sent as real vision content blocks (Caddy `request_body.max_size 25MB` + `MAX_BODY_BYTES = 20MB` in `src/web.mjs`). History replays content-addressed IDs only and renders via the authenticated `/api/image/:id` endpoint. Only the current turn's image bytes are sent to the model: earlier committed image blocks are pruned to an `[image <id> omitted from history]` marker before each request (text history intact, UI thumbnails intact), so repeated screenshots cannot push the request into an upstream `413: Request too large`; see `test/chat-images-history-prune.test.mjs`.
-- **Text, code & config files (`.md`, `.txt`, `.json`, `.yaml`, `.toml`, `.csv`, `.js`, `.mjs`, `.ts`, `.py`, `.sh`, `.go`, `.rs`, `.sql`, `.html`, `.css`, `.diff`, `.patch`, `.log`, `.svg`, etc., max 5 × 1 MB):** rendered as removable `FILE` chips in `#pending-images` and appended as fenced file blocks to the prompt on send.
-Tests: `test/images.test.mjs` (sniff/caps/dimensions/store), `test/chat-images.test.mjs` (paste, drag-and-drop, text files, rejections, clear), `test/chat-images-api.test.mjs` (auth, caps, payload, traversal), `test/chat-images-e2e.test.mjs` (full-page send, accepted-shape composer clearing, failure retention).
-
-**Composer clearing contract:** pending thumbnails in `#pending-images` detach immediately after payload encoding, before rendering or network dispatch, so the composer is clear while the model is still working. Accepted sends discard the detached entries and revoke their object URLs. Validation, provider, HTTP, rendering, and network failures restore the exact attachments ahead of anything pasted later; an in-flight send never detaches newer pastes. Already-sent messages keep their own history thumbnails, rendered from the sent payload and the authenticated `/api/image/:id` endpoint rather than the composer deck.
-
-### Native Solarized UI, Single-Line Status Bar & Automatic Worker Archiving
-
-The chat uses only its native Solarized layout and controls. No external component library, theme,
-stylesheet, framework, or credit link is loaded. Code blocks have a small local **Copy / Copied**
-button implemented in `src/markdown.mjs`, `src/chat-client.js`, and inline CSS in `src/web.mjs`.
-- **Single-line `#statusBar`:** renders the fixed orchestrator label, live worker-model selector, context free %, and active worker count on one single line (`flex-wrap: nowrap; white-space: nowrap; overflow-x: auto`).
-- **Automatic archiving of finished one-shot workers:** only currently running workers (`state === 'running'`) and permanent recurring workers (`mode === 'recurring'`) remain in the active `#agents` list and status bar total (`isActiveWorker`). Finished or stopped one-shot workers (`mode !== 'recurring'`) automatically move into the collapsible `<details id="archived"><summary>Archived workers (N)</summary><ul id="archive"></ul></details>` drawer so old completed tasks never clutter the active count or block new worker creation.
-- **Optimistic bubble reconciliation & Live CoT:** Optimistic `.pending` chat bubbles reconcile deterministically against `/api/history` as soon as `/api/chat` settles so sent user messages and ephemeral slash-command outputs never stay pinned below newer transcript entries. Collapsible Chain-of-Thought (`<details class="cot">` in `#log` and `<details class="wcot">` on agent cards in `#agents`) streams live reasoning (`thinking`) and active tool executions from `LiveDoc` at 1-second busy-poll intervals while defaulting to collapsed on completed turns and preserving manual open/close toggle state across polls.
-Tests: `test/ui-theme.test.mjs`, `test/markdown.test.mjs`, `test/chat-client.test.mjs`, and browser E2E coverage.
+- **CLI and socket controls:** `GET /skills` lists playbooks, `POST /skills` creates or updates one, and `POST /skill-delete` removes one. Pin session skills with `POST /orchestration-update` `{ id, skillIds }` or `POST /orchestration-workers` `{ skillIds }`; pin worker skills with `POST /orchestration-worker` `{ workerId, action: "skills", skillIds }`.
+Tests: `test/skills.test.mjs`, `test/orchestrations.test.mjs`, `test/worker-meta.test.mjs`.
 
 ### Run the Full Unit & Integration Test Suite
 
@@ -375,7 +353,7 @@ Tests: `test/ui-theme.test.mjs`, `test/markdown.test.mjs`, `test/chat-client.tes
 # Syntax-check every module
 for f in src/*.mjs; do node --check "$f" || exit 1; done
 
-# Run all offline unit + integration + JSDOM + failover + hooks + commands tests
+# Run all offline unit + integration + failover + hooks + commands tests
 for t in test/*.test.mjs; do
   [ "$t" = "test/swarm.test.mjs" ] && continue
   node --no-warnings --test "$t" || exit 1
@@ -396,23 +374,41 @@ docker compose up -d --build
 swarm                             # interactive REPL
 swarm status                      # JSON status from Unix socket
 swarm ask "/status"               # deterministic zero-LLM status (<50ms, 0 tokens)
-swarm ask "/credits"              # live 3-tier provider + local failsafe health check
+swarm ask "/credits"              # single-router health probe
 swarm ask "/hooks"                # inspect active guardrail hooks & block counts
 swarm ask "/btw what is w-1 doing?"
 swarm steer w-auth "use timingSafeEqual"
 ```
 
+### Direct local Nuri-card SSH
+
+The Docker smoke path authenticates directly with the Nuri FIDO2 card; no browser bridge or `127.0.0.1:4199` helper is involved. `config/sshd_config` accepts only `sk-ecdsa-sha2-nistp256@openssh.com`, and `scripts/init.sh` seeds only Nuri public keys.
+
+```sh
+export NURI_PCSC_PROTOCOL=T0
+./scripts/init.sh
+docker compose up -d --build
+ssh -i "$HOME/.ssh/id_nuri_pcsc_sk_backup" -p 2222 \
+  -o SecurityKeyProvider=/path/to/nuri-pcsc-sk-provider.so \
+  -o IdentityAgent=none -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=accept-new \
+  -o UserKnownHostsFile="$HOME/.ssh/pi-durable-local-known_hosts" \
+  agent@127.0.0.1 'swarm status'
+```
+
+The provider path is machine-specific (`ops/ssh-pcsc-sk-provider.c` builds it). Remote VPS hosts use the same direct model through their SSH alias; the private key never leaves the card.
+
 ### Emin Swarm MCP for Kimi Code/Desktop
 
 **Naming:** **Emin Swarm** is the whole system; **Emin Orchestrator** is the General Lead (`lead` / `orchestration:general`). The MCP namespace is `emin-swarm`, so calls are unambiguous (for example `mcp__emin-swarm__swarm_list`).
 
-**WHY:** use the same live swarm from Kimi without a second UI or control plane. The local stdio MCP server reaches the existing daemon through the system SSH alias and remote `curl`:
+**WHY:** use the same live swarm from Kimi without a second control plane. The local stdio MCP server reaches the existing daemon through the system SSH alias and remote `curl`:
 
 ```text
 Kimi Code/Desktop → stdio MCP → ssh swarm-host → curl --unix-socket /home/swarm/.pi-durable/swarm.sock → Pi Durable daemon
 ```
 
-`SWARM_MCP_SSH_HOST` overrides `swarm-host`; `SWARM_MCP_SOCKET` overrides the socket path. Direct dependencies are `@modelcontextprotocol/sdk@1.32.2` and `zod@4.6.7`. This exposes the same daemon data as `code.emin.de`, with no duplicate UI, new approval layer, public port, or bearer token.
+`SWARM_MCP_SSH_HOST` overrides `swarm-host`; `SWARM_MCP_SOCKET` overrides the socket path. Direct dependencies are `@modelcontextprotocol/sdk@1.32.2` and `zod@4.6.7`. This exposes the same daemon data as the `swarm` CLI, with no duplicate control plane, new approval layer, public port, or bearer token. The repository ships the MCP **server** adapter only; no MCP client bridge into the daemon is included.
 
 | Tool | Inputs and defaults | Purpose |
 | :--- | :--- | :--- |
@@ -444,16 +440,15 @@ Merge this server into user-level `~/.kimi-code/mcp.json` (keep any existing ser
 
 These absolute paths are this machine's example; adjust `command` and `args` for your setup. The `env` values are the defaults and may be omitted. Start a **new Kimi Code/Desktop session** after saving the configuration.
 
-Verify from the repository root after implementation, then check the remote and public health endpoints:
+Verify from the repository root, then check the remote socket health endpoint:
 
 ```sh
 node --check src/swarm-mcp.mjs
 node --no-warnings --test test/swarm-mcp.test.mjs
 ssh swarm-host 'curl -fsS --unix-socket /home/swarm/.pi-durable/swarm.sock http://localhost/healthz'
-curl -fsS https://code.emin.de/healthz
 ```
 
-The SSH check requires the local smartcard bridge and SSH key to work; the public health check alone does not verify MCP.
+The SSH check uses the same direct Nuri-card path as the CLI and requires the physical card. There is no public HTTP health endpoint; the socket check is the only liveness probe.
 
 ### Unix Socket HTTP RPC Endpoints (`swarm.sock`)
 
@@ -464,17 +459,19 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 | `GET /workers` | Authoritative worker list sorted running-first, including orchestration/schedule metadata |
 | `GET /orchestrations` | List `General` and named durable Lead conversations |
 | `POST /orchestrations` | Create a named orchestration (`{ name }`) |
-| `POST /orchestration-workers` | Create one-shot/recurring worker (`{ orchestrationId, name, role, goal, mode, everyMs? }`) |
-| `POST /orchestration-worker` | `{ workerId, action: "run" | "pause" | "resume" }` |
+| `POST /orchestration-workers` | Create one-shot/recurring worker (`{ orchestrationId, name, role, goal, mode, everyMs?, skillIds? }`) |
+| `POST /orchestration-update` | Update a named orchestration, including pinned `{ id, skillIds }` |
+| `POST /orchestration-worker` | `{ workerId, action: "run" / "pause" / "resume" / "skills", skillIds? }` |
+| `GET /skills` | List reusable markdown skill playbooks |
+| `POST /skills` | Create or update a skill playbook |
+| `POST /skill-delete` | Delete a skill and prune it from every orchestration and worker |
 | `GET /hooks` | Registered out-of-core guardrail & lifecycle hooks with live counters |
-| `GET /wallet` | Cached (30s TTL, `?refresh=1`) Agent Wallet USDC balance, address, and daily x402 spend ledger |
-| `POST /wallet-connect` | 2-step Nuri Wallet Passkey connect (persists `0600` secret server-side; never returns raw key) |
-| `GET /x402-tools` | Registered x402 / `treg.to` tools, spend ledger, and built-in presets |
-| `POST /x402-tools` | Validate and save/update a connected x402 or `treg.to` tool (`0600` atomic write) |
-| `POST /x402-tool-toggle` | Enable or disable a connected tool (`{ slug, enabled }`) |
-| `POST /x402-tool-delete` | Remove a connected tool (`{ slug }`) |
+| `GET /memory/wake` | OptMem wake summary plus store stats |
+| `GET /memory/recall?pattern=...` | Regex search across recorded OptMem memories |
+| `POST /memory/note` | Record one permanent OptMem note |
+| `POST /model` | `{ provider, modelId }` validated against the live router catalog; default for new workers only |
 | `GET /transcript?convId=1&max=40` | Bounded conversation transcript |
-| `POST /chat` | Submit user message (`{ text: string, images?: [{mimeType,data} base64] }`, validated non-empty unless images are attached; deterministic slash commands, `/btw`, `/reinforce`, steer, or Lead turn) |
+| `POST /chat` | Submit text (`{ text, steer?, targetWorkerId?, wait?, requestId? }`); image payloads are rejected with `400` because the CLI has no uploads. Runs deterministic slash commands, `/btw`, `/reinforce`, steering, or a Lead turn. |
 | `POST /cron` | Register a durable `ForeverWatchTask` watcher |
 
 ---
@@ -482,26 +479,25 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 ## 10. Repository Map & Deep-Dive Docs
 
 ### Core Modules (`src/`)
+- `src/cli.mjs` — `swarm` CLI, interactive REPL, and the `0600` Unix-socket HTTP RPC server (`swarmd`)
 - `src/daemon.mjs` — Durable swarm orchestration (`Harness`, `SwarmDoc`, `RoleMetaDoc`, tools, `ForeverWatchTask`, `ForeverWorkTask`, Lead/worker lifecycle)
 - `src/orchestrations.mjs` — Pure validation/public shaping for named Leads, worker modes, intervals, and schedules
-- `src/hooks.mjs` — Out-of-core `HookRegistry`, manifest validator, and built-in deterministic security & verification guardrails (including `x402-spend-guard`)
-- `src/x402.mjs` — Agent Wallet (`wallet.paymentrequired.com`) client, 2-step Passkey connect (`0600` secret), connected x402 / `treg.to` tool store, SSRF/cap guards, and daily USD spend ledger
-- `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`) + PaymentRequired Router health probe
+- `src/hooks.mjs` — Out-of-core `HookRegistry`, manifest validator, and built-in deterministic security & verification guardrails
+- `src/commands.mjs` — Deterministic zero-LLM slash commands (`/help`, `/status`, `/workers`, `/hooks`, `/credits`, `/model`) + PaymentRequired Router health probe
 - `src/models.mjs` — Single-endpoint PaymentRequired Router catalog, fixed orchestrator roster, worker selection, and router-only failover
-- `src/prompts.mjs` & `config/APPEND_SYSTEM.md` — 486-byte V3 prompt floor, Verbatim Spec Rule, and per-role instructions
+- `src/prompts.mjs` & `config/APPEND_SYSTEM.md` — 612-byte V12 prompt floor, Verbatim Spec Rule, and per-role instructions
+- `src/skills.mjs` — Dependency-free reusable markdown skill playbooks with explicit per-session/per-worker pinning
 - `src/supervisor.mjs` — Bounded `turn_limit` auto-resume supervisor (never retries auth/billing/policy errors) + owner-routed terminal notifications with the General one-line digest
 - `src/bus.mjs` — Zero-dependency `node:sqlite` FTS5 cross-agent message bus with broadcast ack isolation
 - `src/optmem.mjs` & `src/memo` — Durable cross-session memory with auto-`nap` drain (Lead-only writer)
-- `src/triage.mjs` — System-1 watcher & prompt router (`jev-latest` with deterministic offline fallback)
-- `src/web.mjs`, `src/webauthn.mjs`, `src/markdown.mjs`, `src/chat-client.js` — Solarized Light Passkey Web UI, XSS-safe Markdown/Mermaid rendering, copied Rare UI copy button, and Click-to-Sign SSH bridge UI
-- `src/chat-images.js` & `src/image-util.mjs` — Composer image paste/attach (client) and strict magic-byte validation, caps, content-addressed storage + authenticated `/api/image/:id` serving (server)
-- `src/image-util.mjs`, `src/chat-images.js` — strict image sniff/decode/store and composer paste UI
+- `src/triage.mjs` — System-1 watcher & prompt router (`k3.1-pro` through the router with deterministic offline fallback)
+- `src/swarm-mcp.mjs` — Stdio MCP server adapter that reaches the same Unix socket over SSH; server only, no client bridge
 - `src/reinforce.mjs` & `src/harness-bench.mjs` — Reproducible Docker `/reinforce` and cross-harness benchmark harnesses
 
 ### Documentation & Benchmark Receipts (`docs/`)
 - [`CHANGELOG.md`](CHANGELOG.md) — Chronological per-turn changelog (updated on every change alongside `README.md`, per [`AGENTS.md`](AGENTS.md))
 - [`AGENTS.md`](AGENTS.md) — Working standards for contributors & autonomous turns (per-turn changelog, README sync, verification, invariants)
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Production VPS architecture, Smartcard Bridge (`127.0.0.1:4199`), 3-tier failover, hook registry, zero-LLM commands, and `swarm-ctl` deploy pipeline
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — CLI-only VPS daemon, Unix-socket control plane, direct Nuri-card SSH, single-router failover, hook registry, zero-LLM commands, and `swarm-ctl` deploy pipeline
 - [`docs/HARNESS_BENCHMARK_ep3.md`](docs/HARNESS_BENCHMARK_ep3.md) — Controlled 4-harness `Kimi K3.1 Pro` benchmark (`pi-durable-swarm` #1 at `95.33/100`)
 - [`docs/REINFORCE_BENCHMARK.md`](docs/REINFORCE_BENCHMARK.md) — Isolated Docker `/reinforce` Ep1 replay (`88.0/100`, 0 nudges, `$0.1548` vs `44.8/100`, 6 nudges, `$1.0940`)
 - [`docs/TERMINAL_BENCHMARK_emin-swarm.md`](docs/TERMINAL_BENCHMARK_emin-swarm.md) — Real VPS Terminal-Bench 2.1 adapter, oracle and model receipts, isolation, failure analysis, and extended-timeout caveats
@@ -512,14 +508,14 @@ The SSH check requires the local smartcard bridge and SSH key to work; the publi
 
 ## 11. Handover & Verified State
 
-**Repository:** <https://github.com/eminogrande/code-emin-de> · **Live UI:** <https://code.emin.de>
+**Repository:** <https://github.com/eminogrande/code-emin-de>
 
-GitHub `main` and live deployment are aligned on the handover documentation commit; use Git history for the exact SHA. Feature baseline: **`49a2abc`** (MCP/Harbor) and **`7cf3b30`** (production dependency fix), followed by handover documentation updates.
+This CLI-only tree is the deployment source of truth; use Git history for the exact SHA. Historical feature baselines remain **`49a2abc`** (MCP/Harbor) and **`7cf3b30`** (production dependency fix).
 
-- **Tests:** full `npm test` passed **138/138**, including the bounded live swarm E2E in **144.76s**. Isolated bounded-stream live E2E also passed in **70.34s**.
-- **Production:** `swarm-ctl pull` returned `PULLED_OK`; `swarmd`, `swarm-web`, and Caddy are active. `https://code.emin.de/healthz` and the Unix-socket daemon both return healthy.
-- **MCP:** the deployed `emin-swarm` stdio server completed a real `swarm_list` read over smartcard SSH: **6 orchestrations / 33 workers**, with live status and transcripts available through `swarm_read`.
+- **Tests:** run `npm test` or the offline loop in [Run the Full Unit & Integration Test Suite](#run-the-full-unit--integration-test-suite). `test/slim.test.mjs` pins the surviving socket routes and the removal of wallet, x402, and image APIs; `test/ssh-smartcard.test.mjs` pins direct Nuri-card SSH.
+- **Deployment model:** `swarmd` is the only service, bound to the `0600` Unix socket. There is no `swarm-web`, Caddy site, browser session, or public health endpoint.
+- **MCP:** the `emin-swarm` stdio server reads the same socket over direct Nuri-card SSH and is covered by `test/swarm-mcp.test.mjs`. No MCP client bridge into the daemon exists.
 - **External benchmark:** Harbor oracle passed **5/5** with mean reward `1.000`. Real Emin Swarm `write-compressor` attempts returned **reward `0.000`** after Lead `turn_limit`; the adapter works, but the model baseline has not solved that task. See [`docs/TERMINAL_BENCHMARK_emin-swarm.md`](docs/TERMINAL_BENCHMARK_emin-swarm.md).
 - **Deployment backup:** pre-existing VPS changes are preserved in Git stashes `pre-49a2abc-backup-root` and `pre-49a2abc-backup`. No reset, force-push, or deletion was used.
-- **Dependencies:** `jsdom` is retained in production because `src/markdown.mjs` imports it at runtime. Model credentials are not committed; Harbor receives them through an agent-owned `0600` file inside each isolated container.
-- **Known remaining work:** the first model baseline needs a shorter deterministic smoke and measured prompt/Lead improvements. The separate `npm audit` report still contains existing Mermaid/transitive advisories; the newly added MCP SDK and Zod dependencies no longer contribute findings.
+- **Dependencies:** model credentials are not committed; Harbor receives them through an agent-owned `0600` file inside each isolated container. `jsdom` remains only for the historical UI benchmark adapters in `src/harness-bench.mjs`; `swarmd` needs no browser assets.
+- **Known remaining work:** the first model baseline needs a shorter deterministic smoke and measured prompt/Lead improvements. A daemon-side MCP client bridge is not implemented.

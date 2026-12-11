@@ -22,16 +22,14 @@ export const OUTBOUND_SEND_RE =
   /\b(sendmail|postfix|smtp|api\.resend\.com|api\.sendgrid\.com|api\.twitter\.com\/2\/tweets|x\.com\/i\/api|api\.linkedin\.com\/(?:v2|rest)\/(?:ugcPosts|posts)|open\.tiktokapis\.com\/v2\/post)\b/i;
 
 export const SWARM_CTL_DEPLOY_RE =
-  /\bswarm-ctl\s+(?:apply|reload|reload-web|pull|rollback)\b/i;
+  /\bswarm-ctl\s+(?:apply|reload|pull|rollback)\b/i;
 
 export const GIT_PUSH_RE = /\bgit\s+push\b/i;
 
 export const SUBAGENT_DEPLOY_RE =
-  /\b(swarm-ctl\s+(?:apply|reload|reload-web|pull|rollback)|git\s+push)\b/i;
+  /\b(swarm-ctl\s+(?:apply|reload|pull|rollback)|git\s+push)\b/i;
 
 export const READONLY_ROLES = Object.freeze(new Set(["btw", "reviewer", "planner"]));
-
-export const X402_BLOCKED_ROLES = Object.freeze(new Set(["btw", "reviewer", "planner", "support", "social"]));
 
 export function validateHookManifest(def) {
   if (!def || typeof def !== "object") {
@@ -236,7 +234,6 @@ export class HookRegistry {
 export function createBuiltinGuardHooks({
   onYieldHardTestGate = null,
   onYieldAutoBackupGate = null,
-  x402 = null,
 } = {}) {
   const hooks = [
     {
@@ -320,64 +317,6 @@ export function createBuiltinGuardHooks({
         const isDraftOnly = role === "support" || role === "social" || (role === "orchestrator" && meta?.preset === "marketing");
         if (isDraftOnly && OUTBOUND_SEND_RE.test(cmd)) {
           return { block: `Role '${role}' is draft-only; outbound sending is strictly prohibited.` };
-        }
-      },
-    },
-    {
-      id: "x402-spend-guard",
-      description: "Enforces x402/treg role permissions, registered+enabled tool allowlist, per-call cap, and daily USD spend cap (fail-closed)",
-      priority: 55,
-      events: ["beforeTool"],
-      async beforeTool(call, { meta }) {
-        if (call.name !== "x402_call") return;
-        const role = meta?.role || "lead";
-        const isRestrictedOrch = role === "orchestrator" && (meta?.preset === "security" || meta?.preset === "marketing");
-        if (X402_BLOCKED_ROLES.has(role) || isRestrictedOrch) {
-          return {
-            block: `Role '${isRestrictedOrch ? `${meta.preset}-orchestrator` : role}' cannot execute paid x402_call tools.`,
-          };
-        }
-        if (!x402 || typeof x402.get !== "function" || typeof x402.getSpend !== "function") {
-          return { block: "x402 spend guard failed closed: tool store is not configured." };
-        }
-        const slug = String(call.arguments?.slug || "").trim().toLowerCase();
-        if (!slug) {
-          return { block: "x402_call requires a registered tool slug." };
-        }
-        const tool = await x402.get(slug);
-        if (!tool) {
-          return { block: `Unknown x402 tool '${slug}'. Register it first.` };
-        }
-        if (tool.enabled === false) {
-          return { block: `x402 tool '${slug}' is disabled.` };
-        }
-        const spend = await x402.getSpend();
-        const rawCap = call.arguments?.maxPriceUsd;
-        if (rawCap !== undefined && rawCap !== null && rawCap !== "") {
-          const reqCap = Number(rawCap);
-          if (!Number.isFinite(reqCap) || reqCap < 0) {
-            return { block: `Invalid maxPriceUsd '${rawCap}'.` };
-          }
-          if (reqCap > tool.maxPriceUsd) {
-            return {
-              block: `Requested maxPriceUsd ($${reqCap}) exceeds tool '${slug}' cap ($${tool.maxPriceUsd}).`,
-            };
-          }
-          if (reqCap > spend.maxCallUsd) {
-            return {
-              block: `Requested maxPriceUsd ($${reqCap}) exceeds global per-call cap ($${spend.maxCallUsd}).`,
-            };
-          }
-        }
-        const relPath = String(call.arguments?.path || "").trim().replace(/^\/+/, "");
-        const isFreeCall =
-          Boolean(call.arguments?.dryRun) ||
-          tool.maxPriceUsd === 0 ||
-          (tool.protocol === "treg" && (relPath === "catalog" || relPath.startsWith("catalog/")));
-        if (!isFreeCall && (spend.remainingUsd <= 0 || spend.usd >= spend.dailyCapUsd)) {
-          return {
-            block: `Daily x402 spend cap ($${Number(spend.dailyCapUsd).toFixed(2)}) exhausted ($${Number(spend.usd).toFixed(2)} spent today).`,
-          };
         }
       },
     },

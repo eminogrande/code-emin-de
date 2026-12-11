@@ -9,7 +9,7 @@ docker compose exec -T -u agent swarm node -e '
   const s = JSON.parse(fs.readFileSync(process.env.HOME + "/.pi/agent/settings.json", "utf8"));
   if (s.defaultThinkingLevel !== "max" || s.enableSkills !== false) process.exit(1);
   const a = fs.readFileSync(process.env.HOME + "/.pi/agent/APPEND_SYSTEM.md", "utf8");
-  if (!a.startsWith("CAVEMAN + ADHD MODE.")) process.exit(1);
+  if (!a.startsWith("Caveman ADHD")) process.exit(1);
 '
 docker compose exec -T -u agent swarm swarm status | grep -q '"liveTasks"'
 ssh -i "$HOME/.ssh/id_nuri_pcsc_sk_backup" -p 2222 \

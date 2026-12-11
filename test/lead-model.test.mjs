@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -16,7 +15,6 @@ import {
   ROLE_MODELS,
   ROLE_THINKING,
 } from "../src/models.mjs";
-import { startWebServer } from "../src/web.mjs";
 
 test("1. orchestrator is fixed to Router Kimi K3.1 Pro, max reasoning, and 1M context", () => {
   assert.deepEqual(ORCHESTRATOR_MODEL, { provider: "paymentrequired", modelId: "k3.1-pro" });
@@ -124,65 +122,6 @@ test("3. stale Lead and named-orchestrator overrides reset to fixed Kimi on rest
       await restarted.close();
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("4. unix route + web endpoint: POST /model requires auth and validates the worker choice", async () => {
-  const root = await mkdtemp(join(tmpdir(), "worker-model-web-"));
-  const sockPath = join(root, "swarm.sock");
-  let calls = 0;
-  const mockDaemon = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => { raw += chunk; });
-    req.on("end", () => {
-      calls += 1;
-      const body = raw ? JSON.parse(raw) : {};
-      if (req.url === "/model") {
-        if (!body.provider || !body.modelId) {
-          res.writeHead(400);
-          res.end(JSON.stringify({ error: "Unknown model in live catalog" }));
-          return;
-        }
-        res.end(JSON.stringify({ ok: true, active: { provider: body.provider, modelId: body.modelId } }));
-        return;
-      }
-      res.end(JSON.stringify({ ok: true, lead: null }));
-    });
-  });
-  await new Promise((resolve) => mockDaemon.listen(sockPath, resolve));
-
-  let web = null;
-  try {
-    web = await startWebServer({ port: 0, host: "127.0.0.1", sockPath, authDbPath: join(root, "auth.sqlite"), rpId: "localhost", origin: "http://localhost" });
-    const port = web.server.address().port;
-    const payload = { provider: "paymentrequired", modelId: "deepseek-v4.1-flash-abliterated" };
-    const unauth = await fetch(`http://127.0.0.1:${port}/api/model`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    assert.equal(unauth.status, 401);
-    assert.equal(calls, 0);
-
-    web.auth.verifySession = () => true;
-    const okRes = await fetch(`http://127.0.0.1:${port}/api/model`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: "swarm_s=x" },
-      body: JSON.stringify(payload),
-    });
-    assert.equal(okRes.status, 200);
-    assert.deepEqual(await okRes.json(), { ok: true, active: payload });
-
-    const badRes = await fetch(`http://127.0.0.1:${port}/api/model`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: "swarm_s=x" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(badRes.status, 400);
-  } finally {
-    if (web) web.server.close();
-    await new Promise((resolve) => mockDaemon.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
 });

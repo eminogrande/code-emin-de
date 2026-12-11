@@ -29,7 +29,6 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openAgentBus } from "./bus.mjs";
 import { handleDeterministicCommand, probeProviderHealth } from "./commands.mjs";
 import { createBuiltinGuardHooks, HookRegistry } from "./hooks.mjs";
-import { decodeImage, imageId, sanitizeCorruptDurableImages } from "./image-util.mjs";
 import { createOpenModels, listWorkerModelChoices, refreshModelCatalog, resolveWorkerModelChoice, ROLE_MODELS, ROLE_THINKING } from "./models.mjs";
 import { createOptMem } from "./optmem.mjs";
 import {
@@ -48,7 +47,6 @@ import { classifyUserPrompt, triageWatcherEvent } from "./triage.mjs";
 import { createSupervisor, NOISE_TOPICS, SUPERVISOR_DEFAULTS, terminalDigest } from "./supervisor.mjs";
 import { describeWorker, sortWorkers } from "./worker-meta.mjs";
 import { createSkillStore, formatPinnedSkills, formatSkillIndex } from "./skills.mjs";
-import { createX402Store, formatX402ToolIndex } from "./x402.mjs";
 
 export const SwarmDoc = defineDoc({
   kind: "swarm.registry",
@@ -159,9 +157,6 @@ function roleToolNames(role, preset = "custom") {
         "bash",
         "list_skills",
         "load_skill",
-        "wallet_balance",
-        "list_x402_tools",
-        "x402_call",
       ];
     case "orchestrator":
       if (preset === "security") {
@@ -181,8 +176,6 @@ function roleToolNames(role, preset = "custom") {
           "bash",
           "list_skills",
           "load_skill",
-          "wallet_balance",
-          "list_x402_tools",
         ];
       }
       if (preset === "marketing") {
@@ -203,8 +196,6 @@ function roleToolNames(role, preset = "custom") {
           "read",
           "list_skills",
           "load_skill",
-          "wallet_balance",
-          "list_x402_tools",
         ];
       }
       return [
@@ -228,24 +219,21 @@ function roleToolNames(role, preset = "custom") {
         "bash",
         "list_skills",
         "load_skill",
-        "wallet_balance",
-        "list_x402_tools",
-        "x402_call",
       ];
     case "coder":
-      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review", "list_skills", "load_skill", "wallet_balance", "list_x402_tools", "x402_call"];
+      return ["read", "write", "edit", "bash", "bus_send", "bus_inbox", "read_sibling", "request_review", "list_skills", "load_skill"];
     case "reviewer":
     case "planner":
-      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
+      return ["read", "bash", "bus_send", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
     case "support":
     case "social":
-      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
+      return ["read", "bus_inbox", "bus_send", "read_sibling", "save_draft", "list_drafts", "list_skills", "load_skill"];
     case "watcher":
-      return ["read", "bash", "bus_send", "bus_inbox", "save_draft", "list_skills", "load_skill", "wallet_balance", "list_x402_tools", "x402_call"];
+      return ["read", "bash", "bus_send", "bus_inbox", "save_draft", "list_skills", "load_skill"];
     case "btw":
-      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
+      return ["read", "bus_inbox", "read_sibling", "list_workers", "list_drafts", "memory_recall", "list_skills", "load_skill"];
     default:
-      return ["read", "bus_inbox", "read_sibling", "list_skills", "load_skill", "wallet_balance", "list_x402_tools"];
+      return ["read", "bus_inbox", "read_sibling", "list_skills", "load_skill"];
   }
 }
 
@@ -295,7 +283,6 @@ export async function openSwarmDaemon({
   onReport,
   hooks: customHooks = [],
   probeCredits = probeProviderHealth,
-  x402: x402Opts = {},
 } = {}) {
   const supervisorOpts = { ...SUPERVISOR_DEFAULTS, ...supervisorOverride };
   if (!dataDir || !workspaceDir) throw new Error("openSwarmDaemon requires dataDir and workspaceDir");
@@ -303,11 +290,9 @@ export async function openSwarmDaemon({
   await mkdir(workspaceDir, { recursive: true });
 
   const dbPath = join(dataDir, "durable.sqlite");
-  sanitizeCorruptDurableImages(dbPath);
   const busPath = join(dataDir, "bus.sqlite");
   const memoryDir = join(dataDir, "optmem");
   const skills = createSkillStore({ skillsDir: join(dataDir, "skills") });
-  const x402 = createX402Store({ dataDir, ...x402Opts });
 
   const bus = openAgentBus(busPath);
   const wakeLines = Number(process.env.OPTMEM_WAKE_LINES) || 24;
@@ -318,9 +303,8 @@ export async function openSwarmDaemon({
   let harnessRef = null;
   const yieldRetries = new Map(); // convId -> count
   const syncedMemoryVersion = new Map(); // convId -> optmem version last injected
-  const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${x402Version}|${pinned}`
+  const syncedSkillSignature = new Map(); // convId -> `${memVer}|${skillsVersion}|${pinned}`
   let skillsVersion = 0;
-  let x402Version = 0;
   let cachedWakeVersion = -1;
   let cachedWakeBlock = "";
   let modelCatalog = { refreshedAt: 0, errors: {}, models: listWorkerModelChoices(models) };
@@ -386,8 +370,7 @@ export async function openSwarmDaemon({
     const owner = orch || skillOwnerFor({ workers: swarm.workers }, convId);
     const pinned = normalizeSkillIds(owner?.skillIds || []);
     const memVer = await optmem.refreshVersion();
-    const curX402Ver = x402Version + x402.getVersion();
-    const sig = `${memVer}|${skillsVersion}|${curX402Ver}|${pinned.join(",")}`;
+    const sig = `${memVer}|${skillsVersion}|${pinned.join(",")}`;
     if (!force && syncedSkillSignature.get(convId) === sig) return;
     const base = orch && convId !== ROOT_CONVERSATION_ID
       ? buildOrchestrationInstructions({
@@ -399,8 +382,8 @@ export async function openSwarmDaemon({
           instructions: orch.instructions || "",
         })
       : ROLE_INSTRUCTIONS[meta.role || "lead"] || ROLE_INSTRUCTIONS.lead;
-    const [all, enabledX402] = await Promise.all([skills.list(), x402.listEnabled()]);
-    const full = `${await composeInstructionsWithMemory(base)}${formatPinnedSkills(all, pinned)}${formatSkillIndex(all)}${formatX402ToolIndex(enabledX402)}`;
+    const all = await skills.list();
+    const full = `${await composeInstructionsWithMemory(base)}${formatPinnedSkills(all, pinned)}${formatSkillIndex(all)}`;
     await harnessRef.commit(async (tx) => {
       await configure(tx, convId, { instructions: full });
     }, BACKGROUND_CONTEXT);
@@ -631,11 +614,7 @@ export async function openSwarmDaemon({
     return conv.commit((tx) => tx.entry(AssistantEntry, entryId), BACKGROUND_CONTEXT);
   }
 
-  // Old inline images are replayed with every turn and alone can exceed the upstream body limit
-  // ("413: Request too large"). Only the current turn keeps its bytes; older image blocks are
-  // replaced by a marker text block so the text history stays complete.
-  const IMAGE_MARKER_RE = /\[image ([a-f0-9]{32}) omitted from history\]/g;
-
+  // Strip legacy chat image payloads before replay; new uploads are no longer accepted.
   function hasImageBlocks(messages) {
     return messages.some((m) => Array.isArray(m?.content) && m.content.some((b) => b?.type === "image"));
   }
@@ -643,14 +622,12 @@ export async function openSwarmDaemon({
   function withoutImageBlocks(message) {
     if (!Array.isArray(message?.content)) return message;
     const content = message.content.map((block) =>
-      block?.type === "image"
-        ? { type: "text", text: `[image ${imageId(Buffer.from(String(block.data || ""), "base64"))} omitted from history]` }
-        : block,
+      block?.type === "image" ? { type: "text", text: "[image omitted from history]" } : block,
     );
     return { ...message, content };
   }
 
-  /** Strip image payloads from every entry already in the conversation. Returns edited entry count. */
+  /** Strip legacy image payloads from every entry already in the conversation. */
   async function pruneReplayedImages(conv) {
     const ctx = await conv.context(BACKGROUND_CONTEXT);
     const edits = [];
@@ -678,14 +655,11 @@ export async function openSwarmDaemon({
       }
       if (m.role === "user") {
         if (typeof m.content === "string") return { id: e.id, role: "user", text: m.content };
-        const blocks = m.content || [];
-        const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-        // History carries content-addressed ids only, never the base64 payload; pruned turns keep the id in text.
-        const images = [
-          ...blocks.filter((b) => b.type === "image").map((b) => imageId(Buffer.from(String(b.data || ""), "base64"))),
-          ...[...text.matchAll(IMAGE_MARKER_RE)].map((m) => m[1]),
-        ];
-        return { id: e.id, role: "user", text, ...(images.length ? { images: [...new Set(images)] } : {}) };
+        const text = (m.content || [])
+          .filter((b) => b.type === "text")
+          .map((b) => b.text)
+          .join("\n");
+        return { id: e.id, role: "user", text };
       }
       if (m.role === "assistant") {
         const texts = (m.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
@@ -1362,77 +1336,6 @@ export async function openSwarmDaemon({
     },
   });
 
-  const walletBalanceTool = defineTool({
-    name: "wallet_balance",
-    description: "Check Agent Wallet (wallet.paymentrequired.com) USDC balance, address, and daily x402 spend cap usage.",
-    replay: "safe",
-    parameters: {
-      type: "object",
-      properties: {
-        refresh: { type: "boolean", description: "Bypass 30s balance cache." },
-      },
-    },
-    async execute(args) {
-      const status = await x402.getWalletStatus({ refresh: Boolean(args?.refresh) });
-      return { output: [{ type: "text", text: JSON.stringify(status) }] };
-    },
-  });
-
-  const listX402ToolsTool = defineTool({
-    name: "list_x402_tools",
-    description: "List connected x402 / treg.to paid tools with slugs, protocols, per-call caps, and remaining daily USD budget.",
-    replay: "safe",
-    parameters: {
-      type: "object",
-      properties: {
-        includeDisabled: { type: "boolean", description: "Include disabled tools." },
-      },
-    },
-    async execute(args) {
-      const [tools, spend] = await Promise.all([
-        args?.includeDisabled ? x402.list() : x402.listEnabled(),
-        x402.getSpend(),
-      ]);
-      return { output: [{ type: "text", text: JSON.stringify({ tools, spend }) }] };
-    },
-  });
-
-  const x402CallTool = defineTool({
-    name: "x402_call",
-    description: "Call a registered & enabled x402 or treg.to tool by slug with enforced per-call and daily USD caps (optional dryRun).",
-    replay: "unsafe",
-    parameters: {
-      type: "object",
-      properties: {
-        slug: { type: "string", description: "Registered tool slug (from list_x402_tools)." },
-        path: { type: "string", description: "Optional relative path (no '..' or host override; for treg: 'catalog/...' for free GET or tool route)." },
-        query: { type: "object", description: "Optional query string key/value pairs." },
-        body: { description: "Optional JSON request body." },
-        maxPriceUsd: { type: "number", description: "Optional per-call cap override (cannot exceed tool/global cap)." },
-        dryRun: { type: "boolean", description: "Estimate/preview without spending USDC." },
-      },
-      required: ["slug"],
-    },
-    async execute(args, api, context) {
-      const meta = await api.snapshot(RoleMetaDoc, api.conversationId, context).catch(() => null);
-      const caller = meta?.workerId || meta?.role || "lead";
-      try {
-        const res = await x402.callTool({
-          slug: args.slug,
-          path: args.path,
-          query: args.query,
-          body: args.body,
-          maxPriceUsd: args.maxPriceUsd,
-          dryRun: Boolean(args.dryRun),
-          caller,
-        });
-        return { isError: !res.ok, output: [{ type: "text", text: JSON.stringify(res) }] };
-      } catch (err) {
-        return { isError: true, output: [{ type: "text", text: JSON.stringify({ ok: false, error: err?.message || String(err) }) }] };
-      }
-    },
-  });
-
   const listAgentsTool = defineTool({
     name: "list_agents",
     description: "List all durable Agent-Orchestrators (General, repo owners, marketers, security reviewers) with id, name, group, preset, cwd, and state.",
@@ -1604,7 +1507,6 @@ export async function openSwarmDaemon({
   // Out-of-Core Guardrail & Lifecycle Hook Registry (`src/hooks.mjs`)
   const hookRegistry = new HookRegistry(
     createBuiltinGuardHooks({
-      x402,
       onYieldHardTestGate: async (answer, { meta, api }) => {
         if (!meta?.requireVerified) return;
         const txt = extractAssistantText(answer);
@@ -1699,9 +1601,6 @@ export async function openSwarmDaemon({
       memoryRecallTool,
       listSkillsTool,
       loadSkillTool,
-      walletBalanceTool,
-      listX402ToolsTool,
-      x402CallTool,
       scheduleForeverTool,
     ],
     hooks: [
@@ -1980,7 +1879,6 @@ export async function openSwarmDaemon({
     hooks: hookRegistry,
     supervisor,
     optmem,
-    x402,
     workspaceDir,
     dataDir,
 
@@ -1992,9 +1890,8 @@ export async function openSwarmDaemon({
      * - `steer: true` (`Ctrl+S` live feedback) injects mid-run into Lead or named `targetWorkerId`!
      * - Multi-task prompt gets tagged via System-1 Jev so Lead fans out parallel background workers without blocking!
      */
-    async chat(text, { steer = false, targetWorkerId = "lead", wait = true, images = [], requestId } = {}) {
-      const hasImages = Array.isArray(images) && images.length > 0;
-      if (text == null || typeof text !== "string" || (!text.trim() && !hasImages)) {
+    async chat(text, { steer = false, targetWorkerId = "lead", wait = true, requestId } = {}) {
+      if (typeof text !== "string" || !text.trim()) {
         return {
           route: "invalid",
           conversationId: ROOT_CONVERSATION_ID,
@@ -2007,18 +1904,6 @@ export async function openSwarmDaemon({
         return { route: "invalid", conversationId: ROOT_CONVERSATION_ID, status: "rejected", text: "", error: "Invalid requestId" };
       }
       const trimmed = text.trim();
-      // Build one provider-ready payload for every model route (Lead, workers, and /btw).
-      const modelContent = (promptText) => {
-        const validatedImages = hasImages
-          ? images.map((i) => {
-              const { buf, mimeType } = decodeImage({ data: String(i?.data || ""), mimeType: String(i?.mimeType || "") });
-              return { type: "image", data: buf.toString("base64"), mimeType };
-            })
-          : [];
-        return validatedImages.length
-          ? [...(promptText.trim() ? [{ type: "text", text: promptText }] : []), ...validatedImages]
-          : promptText;
-      };
       if (targetWorkerId === "lead" && !steer) {
         const cmdRes = await handleDeterministicCommand(trimmed, {
           getStatus: getStatusSnapshot,
@@ -2073,10 +1958,9 @@ export async function openSwarmDaemon({
       const routeInfo = await classifyUserPrompt(text, triageOpts);
       if (routeInfo.route === "side_chat_readonly" && targetWorkerId === "lead" && !steer) {
         const side = await getBtwConversation();
-        // Keep only this turn's image bytes in the replayed side-chat request.
         await pruneReplayedImages(side).catch(() => {});
         const sub = await side.submit(
-          { type: "input", content: modelContent(`[LIVE SIDE-CHAT /btw]\n${routeInfo.cleanPrompt}`) },
+          { type: "input", content: `[LIVE SIDE-CHAT /btw]\n${routeInfo.cleanPrompt}` },
           BACKGROUND_CONTEXT,
         );
         if (!wait) return { route: "btw", submissionId: sub.id, conversationId: side.id };
@@ -2165,7 +2049,7 @@ export async function openSwarmDaemon({
               workerId, orchestrationId: DEFAULT_ORCHESTRATION_ID, name: workerId, role: "coder",
               modelId: workerModel.modelId, convId, requireVerified: false, goal: text, mode: "once",
               enabled: true, runCount: 0, createdAt: Date.now(), parallelInbox: true, parallelStatus: "running",
-              parallelContent: modelContent(`[WORKER_ID=${workerId} | ROLE=coder | WORKSPACE=${workspaceDir}]\nIndependent request from the original Lead conversation. Do not edit shared files unless the request requires it; coordinate via AgentBus before touching files owned by another worker.\n\n${text}`),
+              parallelContent: `[WORKER_ID=${workerId} | ROLE=coder | WORKSPACE=${workspaceDir}]\nIndependent request from the original Lead conversation. Do not edit shared files unless the request requires it; coordinate via AgentBus before touching files owned by another worker.\n\n${text}`,
               supervisor: { status: "supervising", autoResumes: 0, nextAt: 0 },
             };
             if (requestId) doc.parallelRequests[requestId] = { workerId, conversationId: lead.id, workerConversationId: convId };
@@ -2187,13 +2071,11 @@ export async function openSwarmDaemon({
         ((targetWorkerId === "lead" || isOrchestrationTarget) && routeInfo.route === "fanout_parallel"
           ? `[ROUTER_HINT: fanout_parallel — spawn separate parallel workers via spawn_worker for each concrete task and return immediately]\n${text}`
           : text);
-      // Only this turn's images are sent as bytes; earlier ones are pruned to markers.
       await pruneReplayedImages(targetConv).catch(() => {});
       const sub = await targetConv.submit(
         {
           type: "input",
-          // Real image content blocks: provider sees the actual bytes, not filenames.
-          content: modelContent(promptText),
+          content: promptText,
           ...(requestId ? { requestId } : {}),
           ...(steer ? { whenBusy: "steer" } : {}),
         },
@@ -2245,36 +2127,6 @@ export async function openSwarmDaemon({
         }
       }, BACKGROUND_CONTEXT);
       for (const convId of new Set(affected)) await refreshSkillContext(convId, { force: true }).catch(() => {});
-      return out;
-    },
-
-    async getWalletStatus(opts) {
-      return x402.getWalletStatus(opts);
-    },
-
-    async connectWallet(opts) {
-      return x402.connectWallet(opts);
-    },
-
-    async listX402Tools() {
-      return x402.list();
-    },
-
-    async saveX402Tool(input) {
-      const saved = await x402.save(input);
-      x402Version += 1;
-      return saved;
-    },
-
-    async toggleX402Tool(slug, enabled) {
-      const updated = await x402.setEnabled(slug, enabled);
-      x402Version += 1;
-      return updated;
-    },
-
-    async deleteX402Tool(slug) {
-      const out = await x402.remove(slug);
-      x402Version += 1;
       return out;
     },
 

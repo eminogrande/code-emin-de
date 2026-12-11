@@ -16,6 +16,7 @@ test("SSH setup and smoke stay Nuri-card-only with no file-key fallback", () => 
   assert.match(smoke, /IdentityAgent=none/);
   assert.match(smoke, /IdentitiesOnly=yes/);
   assert.match(smoke, /NURI_PCSC_PROTOCOL=T0/);
+  assert.match(smoke, /Caveman ADHD/);
   assert.ok(smoke.includes(provider));
   assert.doesNotMatch(`${init}\n${smoke}`, retired);
 });
