@@ -7,6 +7,10 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Documentation (2026-12-11 target tree and delivery plan)
+
+- **Reviewable target architecture (`README.md`, `docs/ARCHITECTURE.md`):** added a clean Mermaid diagram of the master/project/worker/job tree and a seven-step delivery sequence. Built infrastructure is distinguished from planned recall, handoffs, weekly reset, and deployment. The deployment section proposes a self-hosted GitHub runner without claiming it is installed or approved.
+
 ### Features & Fixes (2026-12-11 deferred MCP client bridge)
 
 - **External MCP tools (`src/mcp-client.mjs`, `src/daemon.mjs`):** added official-SDK HTTP and stdio clients with paginated discovery, collision-safe namespaced tools, bounded text results, per-server failure isolation, and clean shutdown. Remote tools use their original input schemas and remain deferred until the built-in `tool_search` loads them, avoiding schema cost on every prompt.

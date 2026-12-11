@@ -1,5 +1,30 @@
 # Architecture, Failover, Guardrails & Unix Socket
 
+## 0. Target Operating Model
+
+The target is one master brain with durable project orchestrators, parallel workers, and master-owned jobs. The tree below separates existing infrastructure from planned recall and session-lifecycle work.
+
+```mermaid
+flowchart TD
+  E["Emin · CLI"] --> M["Master brain · one durable session"]
+  M --> P["Project orchestrator · one per repository"]
+  M --> A["Support, marketing, and logs"]
+  M --> J["Master-owned cron jobs"]
+  P --> W["Parallel workers"]
+  A --> W2["Parallel workers"]
+  J --> F["Fresh session per run · planned"]
+  M --> MEM[("OptMem · durable facts")]
+  M --> DB[("SQLite · every session")]
+  M --> S["Skills · titles visible, bodies on demand"]
+  M -. "Deferred MCP tools · built" .-> T["External services · master-only by default"]
+  M -. "Reset with handoff · planned" .-> P
+  M -. "Unified recall · planned" .-> DB
+```
+
+The master and project orchestrators are the only shared-memory writers. Workers and scheduled jobs remain read-only. External MCP tools are deferred and master-only by default; no service is configured yet. The next implementation is unified recall, followed by repository handoffs and weekly master reset. Three jobs move first: daily blog, mention watch, and provider-credit checks. See the [delivery plan](../README.md#target-tree-and-delivery-plan) for the full sequence.
+
+The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes to `main` run tests and deploy without weakening card-only SSH or opening an inbound webhook. This is not installed or approved yet.
+
 ## 1. System Overview (`code.emin.de` / `178.105.82.203`)
 
 `pi-durable-swarm` runs as a self-hosting, **open-weights-only** multi-agent daemon (`@earendil-works/pi-durable@1.5.2`) on Ubuntu 24.04 LTS (4 vCPU Intel Xeon Skylake, 7.6 GiB RAM). It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge.

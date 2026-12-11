@@ -43,6 +43,39 @@ Most agent frameworks fail in production for four concrete, measurable reasons:
 
 ## 2. Architecture at a Glance
 
+### Target Tree and Delivery Plan
+
+This is the operating model we are building toward. Labels explicitly distinguish built infrastructure from planned work. No external MCP service is configured yet.
+
+```mermaid
+flowchart TD
+  E["Emin · CLI"] --> M["Master brain · one durable session"]
+  M --> P["Project orchestrator · one per repository"]
+  M --> A["Support, marketing, and logs"]
+  M --> J["Master-owned cron jobs"]
+  P --> W["Parallel workers"]
+  A --> W2["Parallel workers"]
+  J --> F["Fresh session per run · planned"]
+  M --> MEM[("OptMem · durable facts")]
+  M --> DB[("SQLite · every session")]
+  M --> S["Skills · titles visible, bodies on demand"]
+  M -. "Deferred MCP tools · built" .-> T["External services · master-only by default"]
+  M -. "Reset with handoff · planned" .-> P
+  M -. "Unified recall · planned" .-> DB
+```
+
+**Delivery sequence:**
+
+1. **Done — CLI-only foundation:** removed browser chat, passkeys, uploads, and the old built-in wallet while preserving the daemon, orchestrators, workers, cron, skills, OptMem, and direct Nuri-card SSH.
+2. **Done — deferred MCP bridge:** HTTP and stdio services can be connected without loading every schema into every prompt. Services default to master-only; workers and scheduled jobs receive nothing unless explicitly granted.
+3. **Next — unified recall:** one search across OptMem facts, archived transcripts, skill titles, and Git history, returning evidence instead of blindly trusting old memory.
+4. **Session lifecycle:** friendly open/resume/archive commands for repository sessions, reset with a short handoff, and a weekly master reset. Only the master and project orchestrators may write shared memory; workers and jobs stay read-only.
+5. **Skill hygiene:** audit the existing collection, keep only useful procedural skills, show short titles, and load bodies on demand.
+6. **Job migration:** move the daily blog, mention watch, and provider-credit checks first; migrate the remaining jobs only after those are reliable.
+7. **Deployment:** the proposed next step is a self-hosted GitHub runner on the VPS, deploying pushes to `main` only after tests and keeping card-only SSH with no inbound webhook. Production deployment still requires explicit approval.
+
+### Current Runtime Components
+
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
 │  Operator terminal                                                   │
