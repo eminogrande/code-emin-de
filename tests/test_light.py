@@ -89,6 +89,24 @@ class Light(unittest.TestCase):
             self.assertEqual(voice.download("key",media,lambda *_:info),raw)
             self.assertRaises(ValueError,voice.download,"key",media,lambda *_:dict(info,sha256="0"*64))
 
+    def test_voice_preserves_signed_query_only_for_the_exact_media_url(self):
+        data=b"short opus"
+        digest=hashlib.sha256(data)
+        media={"id":"sample","sha256":base64.b64encode(digest.digest()).decode()}
+        base="https://lookaside.fbsbx.com/agent/v1/media/sample/content"
+        signed=base+"?sig=a%2Fb%3D&expires=123"
+        info=dict(id="sample",url=signed,mime_type="audio/ogg",file_size=len(data),sha256=digest.hexdigest())
+        with patch("urllib.request.build_opener") as build:
+            client=build.return_value
+            client.open.return_value.__enter__.return_value.read.return_value=data
+            for bad in (base+"-other?x=1", signed+"#fragment", signed+"\n",
+                        signed.replace("sample","other"), signed.replace("fbsbx.com","fbsbx.com.example")):
+                self.assertRaises(ValueError,voice.download,"unused",media,lambda *_:dict(info,url=bad))
+            build.assert_not_called()
+            self.assertEqual(voice.download("token",media,lambda *_:info),data)
+            self.assertEqual(client.open.call_args.args[0].full_url,signed)
+            self.assertRaises(ValueError,voice.download,"token",dict(media,sha256="AAAA"),lambda *_:info)
+
     def test_local_audio_stays_on_loopback(self):
         with patch("urllib.request.build_opener") as op:
             self.assertRaises(ValueError,voice.liquid,"https://example.com/chat",b"wav")

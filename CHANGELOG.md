@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 · WhatsApp voice downloads
+
+- Preserve the signed query that the live media API adds to voice downloads. Keep the exact HTTPS host, media path, size, both digests, and no-redirect checks. Distinguish download and decoding failures without exposing URLs or credentials.
+
 ## 2026-12-12 · Local evaluation
 
 - Added a no-execution CPU model check and optional loopback Liquid speech recognition. Added a regression for a malformed stop call seen in a local model test.

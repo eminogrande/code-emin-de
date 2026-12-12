@@ -1,6 +1,6 @@
 # agent-emin-de
 
-Compare a running local model with `python3 scripts/local-check.py --verbose`. No actions execute. Optional [Liquid audio](docs/EMIN.md#optional-liquid-audio-on-the-pi) uses a separate loopback server.
+Compare a running local model with `python3 scripts/local-check.py --verbose`. No actions execute. Optional [Liquid audio](docs/EMIN.md#optional-liquid-audio-on-the-pi) uses a separate loopback server. WhatsApp voice replies are transcripts for review only. Downloads preserve WhatsApp’s signed query and verify the exact media URL path and both checksums.
 
 New Pi preview · Free Auto starts without keys or local inference. Optional 32-token offline drafts and on-device Whisper Tiny keep the inbox responsive. New pairings require the [PaymentRequired Safe service](https://github.com/nuri-com/paymentrequired-tools/blob/feature/independent-safe/ops/wallet.md). Keep the Pi unpaired until deployment and review. See [the upgrade guide](docs/EMIN.md#pi-release--starter-offline-mode-and-voice).
 

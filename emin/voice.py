@@ -20,8 +20,12 @@ def download(key, media, metadata):
     if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", ident):
         raise ValueError("Invalid media id")
     info = metadata(key, "/media/" + ident)
-    url = "https://lookaside.fbsbx.com/agent/v1/media/" + ident + "/content"
-    if (info["url"] != url or info["id"] != ident or not info["mime_type"].startswith("audio/")
+    expected = "https://lookaside.fbsbx.com/agent/v1/media/" + ident + "/content"
+    # Meta signs the query. Keep it byte-for-byte, never relax the origin or path.
+    url = info["url"]
+    if (not isinstance(url, str) or url.partition("?")[0] != expected or "#" in url
+            or not re.fullmatch(r"[!-~]+", url)
+            or info["id"] != ident or not info["mime_type"].startswith("audio/")
             or not 0 < info["file_size"] <= LIMIT):
         raise ValueError("Unexpected media")
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct)
@@ -87,10 +91,16 @@ def worker(s, key, metadata):
                 continue
             row = rows[0]
             try:
-                text = transcribe(s.home, download(key, json.loads(row["media"]), metadata))
-                reply = "Transcript (no actions taken)\n" + text
+                raw = download(key, json.loads(row["media"]), metadata)
             except Exception:
-                reply = "Voice note unavailable. Check local audio setup or send under 60 seconds."
+                reply = "Voice note download failed. Please resend it."
+            else:
+                try:
+                    reply = "Transcript (no actions taken)\n" + transcribe(s.home, raw)
+                except Exception:
+                    reply = "Voice note decoding failed. Please send a new recording."
+                finally:
+                    del raw
             with s.db(True) as db:
                 if db.execute("DELETE FROM wa_voice WHERE id=? AND owner=(SELECT owner FROM wa)",
                               (row["id"],)).rowcount:
