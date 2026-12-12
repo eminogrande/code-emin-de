@@ -109,8 +109,24 @@ class Conversation(unittest.TestCase):
                    call("assign", worker="builder", task="write proof"),
                    call("write", name="proof.txt", content="MINT84"),
                    {"content":"Created proof.txt"}, {"content":"proof.txt contains MINT84."}]
+        with patch.object(Agents, "model", side_effect=answers) as model:
+            self.assertTrue(check())
+            schema = model.call_args_list[1].args[-1][0]["function"]["parameters"]
+            self.assertEqual(schema["properties"]["worker"]["enum"], ["builder"])
+        answers[-1] = {"content":"proof.txt</think>MINT84"}
         with patch.object(Agents, "model", side_effect=answers):
-            self.assertTrue(check(self.s))
+            self.assertFalse(check())
+
+    def test_explicit_status_returns_answer_but_never_error(self):
+        self.say("what is six times seven")
+        self.s.finish(self.s.claim("chat"), "42")
+        self.drain()
+        self.say("/status 1")
+        self.assertEqual(self.drain(), ["42"])
+        self.say("Hi")
+        self.s.finish(self.s.claim("chat"), "ValueError: internal", "paused")
+        self.say("/status 2")
+        self.assertNotIn("internal", str(self.drain()))
 
     def test_plain_text_tool_markup_never_reaches_chat(self):
         self.assertNotIn("<", whatsapp.bubbles("<tool_call>\n<function=Chat>")[0])

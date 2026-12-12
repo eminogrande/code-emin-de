@@ -4,6 +4,7 @@
 
 - Suppress routine chat receipts, send short grouped replies and keep errors in local events. Preserve action links, payment warnings and review-only voice messages.
 - Shorten the default SOUL.md, keep existing profiles and request single actions from paid chat and workers. Allow slower balance and inference responses. Reject expired resumes before requeueing.
+- Keep completed replies available via /status ID. Check the single-worker assignment and both proof fields in the delivered message.
 - Add WhatsApp delivery regressions and an isolated sponsored handoff check that verifies the worker artifact and final report.
 
 ## 2026-12-12 · WhatsApp voice downloads

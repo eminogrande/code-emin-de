@@ -1,6 +1,6 @@
 # agent-emin-de
 
-WhatsApp now sends the answer directly, in up to four bubbles per report. Use `/status` when you want task numbers. Technical details stay in local events. Existing installations keep their own `SOUL.md`. [Run the conversation checks](docs/EMIN.md#conversation-checks) before upgrading the Pi.
+WhatsApp now sends the answer directly, in up to four bubbles per report. Use `/status` for task numbers and `/status 2` to look up a finished answer. Technical details stay in local events. Existing installations keep their own `SOUL.md`. [Run the conversation checks](docs/EMIN.md#conversation-checks) before upgrading the Pi.
 
 Compare a running local model with `python3 scripts/local-check.py --verbose`. No actions execute. Optional [Liquid audio](docs/EMIN.md#optional-liquid-audio-on-the-pi) uses a separate loopback server. WhatsApp voice replies are transcripts for review only. Downloads preserve WhatsApp’s signed query and verify the exact media URL path and both checksums.
 

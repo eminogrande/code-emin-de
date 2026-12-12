@@ -131,6 +131,11 @@ def command_reply(body, result):
     if cmd == "/status":
         if not result:
             return "I couldn’t find that task." if " " in body else "Nothing is waiting on me right now."
+        if " " in body and result[0]["state"] == "done" and result[0].get("latest"):
+            row = result[0]
+            answer = report("done", row["latest"], row["kind"])
+            if answer:
+                return "\n".join(bubbles(answer))
         states = {"running":"in progress", "queued":"up next", "paused":"on hold",
                   "stopped":"stopped", "done":"finished"}
         return "\n".join(f"{r['id']}. {r['goal'][:96]} — {states[r['state']]}" for r in result)

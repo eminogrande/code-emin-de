@@ -1,4 +1,5 @@
 """Run one synthetic WhatsApp conversation against sponsored Auto. No messages or payments."""
+import json
 import sys
 import tempfile
 import time
@@ -8,11 +9,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from emin import runtime, whatsapp
 
 
-def check(s):
+def check():
+    with tempfile.TemporaryDirectory() as folder:
+        s = runtime.setup(folder)
+        (s.home / "config.json").write_text(json.dumps(dict(
+            cea_model="free", work_model="free", local_fallback=False, memory="off",
+            paymentrequired=False, circle=False, hub="", tools={}, workers=["builder"])))
+        return exercise(s)
+
+
+def exercise(s):
     a = runtime.Agents(s)
-    a.cfg.update(cea_model="free", work_model="free", local_fallback=False,
-                 paymentrequired=False, circle=False, hub="", tools={}, workers=["builder"])
-    a.mem = "off"
     whatsapp.init(s)
     goal = ("Delegate to project garden. Ask builder to use write to create proof.txt "
             "containing exactly MINT84. Report the filename and content.")
@@ -38,18 +45,17 @@ def check(s):
         if len(sent) > 10:
             return False
     proof = s.home / "work" / "garden" / str(job["id"]) / "proof.txt"
-    reports = [m["text"]["body"] for m in sent]
+    delivered = "\n".join(m["text"]["body"] for m in sent)
     return (len(s.rows("SELECT id FROM jobs")) == 2 and not s.rows("SELECT id FROM charges")
             and proof.is_file() and proof.read_bytes() == b"MINT84"
             and "proof.txt" in row["latest"] and "MINT84" in row["latest"]
-            and any("MINT84" in text for text in reports)
+            and "proof.txt" in delivered and "MINT84" in delivered
             and all(m["to"] == "user:test" for m in sent))
 
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["--live"]:
         sys.exit("Use --live for one sponsored run in a temporary home.")
-    with tempfile.TemporaryDirectory() as folder:
-        ok = check(runtime.setup(folder))
+    ok = check()
     print("PASS" if ok else "CHECK", "sponsored handoff")
     sys.exit(int(not ok))
