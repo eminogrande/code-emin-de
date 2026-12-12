@@ -1,4 +1,4 @@
-"""Personal WhatsApp Agent Platform v1. Text only, single private owner chat."""
+"""Personal WhatsApp Agent Platform v1. Private owner chat and optional offline transcripts."""
 import fcntl
 import json
 import os
@@ -41,6 +41,7 @@ def init(s):
         INSERT OR IGNORE INTO wa(id) VALUES(1);
         CREATE TABLE IF NOT EXISTS inbound(id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS outgoing(id INTEGER PRIMARY KEY, event INTEGER UNIQUE, text TEXT, state TEXT);
+        CREATE TABLE IF NOT EXISTS wa_voice(id TEXT PRIMARY KEY,owner TEXT,media TEXT);
         CREATE TABLE IF NOT EXISTS wa_reminders(
             id INTEGER PRIMARY KEY, owner TEXT, schedule TEXT, remaining INTEGER, text TEXT,
             due REAL, pending INTEGER UNIQUE);
@@ -72,7 +73,7 @@ def reminder(db, owner, body):
     return f"Reminder #{rid}: {match[2]} sends {schedule}. Stop: /remind cancel {rid}"
 
 
-def ingest(s, page):
+def ingest(s, page, voice=False):
     offset = page["next_offset"]
     if type(offset) is not int:
         raise ValueError("Invalid offset")
@@ -81,6 +82,16 @@ def ingest(s, page):
             if change["field"] != "messages":
                 continue
             for m in change["value"].get("messages", []):
+                if voice and isinstance(m,dict) and m.get("type")=="audio":
+                    audio = m.get("audio")
+                    if (isinstance(audio,dict) and audio.get("voice") is True
+                            and isinstance(m.get("from"),str) and isinstance(m.get("id"),str) and m["id"]):
+                        with s.db(True) as db:
+                            if (m["from"] == db.execute("SELECT owner FROM wa").fetchone()[0]
+                                    and db.execute("INSERT OR IGNORE INTO inbound VALUES(?)",(m["id"],)).rowcount):
+                                db.execute("INSERT INTO wa_voice VALUES(?,?,?)",
+                                           (m["id"],m["from"],json.dumps(audio)))
+                    continue
                 if not isinstance(m, dict) or m.get("type") != "text" or not isinstance(m.get("text"), dict):
                     continue
                 body = m["text"].get("body")
@@ -162,6 +173,10 @@ def bridge(s):
     lock = (s.home / "whatsapp.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     init(s)
+    voice = json.loads((s.home/"config.json").read_text()).get("voice") is True
+    if voice:
+        from .voice import worker
+        threading.Thread(target=worker,args=(s,key,request),daemon=True).start()
 
     def sender():
         while True:
@@ -182,7 +197,7 @@ def bridge(s):
         try:
             page = request(key, "/updates?" + urllib.parse.urlencode(params))
             if page:
-                ingest(s, page)
+                ingest(s, page, voice)
         except (OSError, ValueError, KeyError) as exc:
             print("WhatsApp polling failed", type(exc).__name__, getattr(exc, "code", ""), flush=True)
             time.sleep(15)

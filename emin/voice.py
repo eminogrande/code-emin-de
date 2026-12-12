@@ -1,0 +1,75 @@
+"""Optional local voice notes. No API key goes to a subprocess or a model."""
+import base64
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from .pay import Direct
+
+LIMIT = 4 * 1024 * 1024
+
+
+def download(key, media, metadata):
+    ident = media["id"]
+    if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", ident):
+        raise ValueError("Invalid media id")
+    info = metadata(key, "/media/" + ident)
+    url = "https://lookaside.fbsbx.com/agent/v1/media/" + ident + "/content"
+    if (info["url"] != url or info["id"] != ident or not info["mime_type"].startswith("audio/")
+            or not 0 < info["file_size"] <= LIMIT):
+        raise ValueError("Unexpected media")
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct)
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + key})
+    with client.open(req, timeout=15) as r:
+        raw = r.read(LIMIT + 1)
+    digest = hashlib.sha256(raw)
+    if (len(raw) != info["file_size"] or digest.hexdigest() != info["sha256"].lower()
+            or digest.digest() != base64.b64decode(media["sha256"], validate=True)):
+        raise ValueError("Media mismatch")
+    return raw
+
+
+def transcribe(home, raw):
+    model = home / "voice/ggml-tiny.bin"
+    with tempfile.TemporaryDirectory() as folder:
+        def run(*cmd):
+            subprocess.run(cmd, input=raw if cmd[0]=="ffmpeg" else b"", check=True,
+                           env={"PATH":os.environ.get("PATH", os.defpath)}, cwd=folder,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+        run("ffmpeg","-nostdin","-protocol_whitelist","pipe","-i","pipe:0","-vn","-t","61",
+            "-ar","16000","-ac","1","-c:a","pcm_s16le","note.wav")
+        if (Path(folder)/"note.wav").stat().st_size > 60*32000 + 128:
+            raise ValueError("Keep notes under one minute")
+        run(str(home/"voice/whisper-cli"),"-m",str(model),"-f","note.wav","-t","2",
+            "-l","auto","-nt","-otxt","-of","note")
+        text = (Path(folder)/"note.txt").read_text().strip()
+        if not text or len(text)>3500:
+            raise ValueError("No short transcript")
+        return text
+
+
+def worker(s, key, metadata):
+    import json
+    while True:
+        try:
+            rows = s.rows("SELECT * FROM wa_voice WHERE owner=(SELECT owner FROM wa) ORDER BY rowid LIMIT 1")
+            if not rows:
+                time.sleep(1)
+                continue
+            row = rows[0]
+            try:
+                text = transcribe(s.home, download(key, json.loads(row["media"]), metadata))
+                reply = "Transcript (no actions taken)\n" + text
+            except Exception:
+                reply = "Voice note unavailable. Check Whisper or send under 60 seconds."
+            with s.db(True) as db:
+                if db.execute("DELETE FROM wa_voice WHERE id=? AND owner=(SELECT owner FROM wa)",
+                              (row["id"],)).rowcount:
+                    db.execute("INSERT INTO outgoing(text,state) VALUES(?,'queued')", (reply,))
+        except Exception:
+            time.sleep(5)

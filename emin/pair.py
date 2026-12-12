@@ -1,6 +1,7 @@
 """Local terminal pairing. The device code must come from this terminal."""
 import base64
 import hashlib
+import json
 import os
 import re
 from getpass import getpass
@@ -14,23 +15,30 @@ def ephemeral():
     return private, base64.b64encode(pub).decode()
 
 
-def unlock(private, reply):
+def unlock(private, reply, name=""):
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from eth_account import Account
-    address, payload = reply.split(".")
+    if len(reply)>1024 or not reply.startswith("pr2."):
+        raise ValueError("Expected a PaymentRequired Safe v2 response")
+    binding, payload = reply.rsplit(".",1)
+    _, alias, safe, device, cosigner = binding.split(".")
+    registration(alias)
+    if (not alias or (name and alias!=name.strip().lower()) or len({safe,device,cosigner})!=3
+            or not all(re.fullmatch(r"0x[0-9a-f]{40}",x) and int(x,16)>1 for x in (safe,device,cosigner))):
+        raise ValueError("Incorrect name or Safe")
     raw = base64.b64decode(payload,validate=True)
     if len(raw)!=125:
         raise ValueError("Incorrect response length")
     pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),raw[:65])
     salt = hashlib.sha256(b"paymentrequired.com|webauthn-prf|v1").digest()
-    aes = HKDF(hashes.SHA256(),32,salt,b"paymentrequired.com/pi/v1").derive(private.exchange(ec.ECDH(),pub))
-    key = AESGCM(aes).decrypt(raw[65:77],raw[77:],address.encode())
-    if Account.from_key(key).address.lower()!=address:
+    aes = HKDF(hashes.SHA256(),32,salt,b"paymentrequired.com/pi/v2").derive(private.exchange(ec.ECDH(),pub))
+    key = AESGCM(aes).decrypt(raw[65:77],raw[77:],binding.encode())
+    if Account.from_key(key).address.lower()!=device:
         raise ValueError("Wrong wallet")
-    return key
+    return json.dumps(dict(version=2,name=alias,address=safe,device=device,cosigner=cosigner,key=key.hex())).encode()
 
 
 def registration(name=""):
@@ -51,9 +59,9 @@ def pair(home, name=""):
         raise ValueError("Existing wallet. Choose a fresh EMIN_HOME to pair another.")
     private, code = ephemeral()
     print("Open", registration(name), "→ Connect my own Pi")
-    print("Paste this device code there, then choose Give this Pi spending access.",code,sep="\n")
+    print("Paste this device code there, then choose Enable Pi co-signing.",code,sep="\n")
     reply = getpass("Encrypted response: ").strip()
-    key = unlock(private,reply)
+    key = unlock(private,reply,name)
     with open(path,"xb",opener=lambda p,f:os.open(p,f,0o600)) as out:
         out.write(key)
-    print("Paired",reply.split(".")[0])
+    print("Paired Base Safe. Verify activation before funding.",json.loads(key)["address"])

@@ -1,5 +1,8 @@
 # agent-emin-de
 
+New Pi preview · Free Auto starts without keys or local inference. Optional 32-token offline drafts and on-device Whisper Tiny keep the inbox responsive. New pairings require the [PaymentRequired Safe service](https://github.com/nuri-com/paymentrequired-tools/blob/feature/independent-safe/ops/wallet.md). Keep the Pi unpaired until deployment and review. See [the upgrade guide](docs/EMIN.md#pi-release--starter-offline-mode-and-voice).
+
+
 Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent-checks.yml). All roles start with free hosted Auto chat. Use `/wallet atlas` for a registration link. Pair a funded wallet on the Pi to unlock paid Auto. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
 
 ## Agent Emin for Raspberry Pi 5 · Python preview
