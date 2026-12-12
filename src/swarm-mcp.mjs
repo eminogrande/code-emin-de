@@ -292,7 +292,7 @@ const write = { readOnlyHint: false, openWorldHint: true, idempotentHint: false 
 
 export function createSwarmMcpServer({ transport = createSshTransport() } = {}) {
   const request = transport.request.bind(transport);
-  const server = new McpServer({ name: "emin-swarm", version: "1.0.0" });
+  const server = new McpServer({ name: "agent-emin", version: "1.0.0" });
   server.server.onclose = () => transport.close?.();
 
   server.registerTool("swarm_list", {
@@ -396,7 +396,7 @@ export function createSwarmMcpServer({ transport = createSshTransport() } = {}) 
 
   server.registerTool("memory_wake", {
     title: "Read OptMem wake summary",
-    description: "Read shared cross-session OptMem summary from code.emin.de.",
+    description: "Read shared cross-session OptMem summary from agent.emin.de.",
     inputSchema: {},
     annotations: readOnly,
   }, async (_args, { signal }) => {
@@ -409,7 +409,7 @@ export function createSwarmMcpServer({ transport = createSshTransport() } = {}) 
 
   server.registerTool("memory_recall", {
     title: "Search OptMem history",
-    description: "Regex search every raw OptMem memory recorded on code.emin.de.",
+    description: "Regex search every raw OptMem memory recorded on agent.emin.de.",
     inputSchema: { pattern: z.string().trim().min(1).max(256) },
     annotations: readOnly,
   }, async ({ pattern }, { signal }) => {
@@ -423,7 +423,7 @@ export function createSwarmMcpServer({ transport = createSshTransport() } = {}) 
 
   server.registerTool("memory_note", {
     title: "Save OptMem memory",
-    description: "Record one permanent cross-session memory (<=275 chars) on code.emin.de.",
+    description: "Record one permanent cross-session memory (<=275 chars) on agent.emin.de.",
     inputSchema: { note: z.string().trim().min(1).max(275) },
     annotations: write,
   }, async ({ note }, { signal }) => {

@@ -33,7 +33,7 @@ guard_secrets() {
 }
 
 backup_to_github() {
-  local msg="${1:-chore(vps): verified self-update on code.emin.de}"
+  local msg="${1:-chore(vps): verified self-update on agent.emin.de}"
   guard_secrets
   run_swarm "
     set -euo pipefail
@@ -64,7 +64,7 @@ case "${1:-}" in
   apply|reload)
     with_lock
     chown -R swarm:swarm "$REPO/.git"
-    MSG="${2:-chore(vps): verified self-update on code.emin.de}"
+    MSG="${2:-chore(vps): verified self-update on agent.emin.de}"
     check_all
     PREV_SHA=$(run_swarm "cd '$REPO' && git rev-parse HEAD")
     # Inspect dirty + unpushed files BEFORE committing so we restart only affected services

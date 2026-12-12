@@ -7,6 +7,11 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### Documentation (2026-12-12 Agent Emin branding)
+
+- **User-facing product branding (`README.md`, `docs/ARCHITECTURE.md`, `docs/target-tree.mmd`, `docs/target-tree.svg`):** renamed the product from Emin Swarm to **Agent Emin** and named `agent.emin.de` the primary domain, with `code.emin.de` documented as a legacy alias. The MCP registration name is now `agent-emin`; `swarm_*` tool names, repository/package names, and historical receipts are unchanged.
+- **Runtime identity (`src/swarm-mcp.mjs`, `src/prompts.mjs`, `ops/swarm-ctl`):** the MCP server now identifies itself as `agent-emin`, memory tools and Lead instructions name `agent.emin.de`, and default VPS self-update messages use the primary domain. MCP coverage pins the new identity and memory descriptions.
+
 ### Features & Fixes (2026-12-11 auto router and no guardrails)
 
 - **Auto router owns routing (`src/models.mjs`, `src/daemon.mjs`, `src/triage.mjs`, `src/commands.mjs`, `src/cli.mjs`, `.env.example`):** the daemon now registers exactly one model, `auto`, on `https://auto.paymentrequired.com/v1` through `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. The catalog, per-role model table, thinking levels, worker model override, failover chain, cooldown state, `/credits`, `/model`, and `POST /model` are removed, and triage is deterministic with no model call. Verified live: a real turn returned `status: done` with the requested text and one remaining hook.

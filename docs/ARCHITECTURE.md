@@ -14,9 +14,9 @@ The master and project orchestrators are the only shared-memory writers. Workers
 
 The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes to `main` run tests and deploy without weakening card-only SSH or opening an inbound webhook. This is not installed or approved yet.
 
-## 1. System Overview (`code.emin.de` / `178.105.82.203`)
+## 1. System Overview (`agent.emin.de` / `178.105.82.203`)
 
-`pi-durable-swarm` is a self-hosting multi-agent daemon (`@earendil-works/pi-durable@1.5.2`). It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Model choice belongs to the auto router, not to this daemon.
+**Agent Emin** is a self-hosting multi-agent daemon (`@earendil-works/pi-durable@1.5.2`) in the `code-emin-de` repository. The primary domain is `agent.emin.de`; `code.emin.de` remains a legacy alias. It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Model choice belongs to the auto router, not to this daemon.
 
 - **Zero bearer tokens, zero daemon TCP ports:** `swarmd` listens only on a `0600` Unix domain socket (`/home/swarm/.pi-durable/swarm.sock`). The `swarm` CLI and the stdio MCP adapter reach it over that socket.
 - **Hardware-only SSH:** `sshd` accepts **only** `sk-ecdsa-sha2-nistp256@openssh.com` (`id_nuri_pcsc_sk_backup`); the private key never leaves the physical Nuri card. SSH is the only remote transport.
@@ -33,9 +33,9 @@ While General is busy, a normal non-steering Lead prompt atomically creates an i
 
 Watchers distinguish the latest poll (`lastAction`, including `idle_empty`) from the last real event outcome (`lastEventAction`), so an empty follow-up tick cannot erase successful triage evidence. Worker shell commands and the hard test gate clear inherited `NODE_TEST_CONTEXT`, ensuring nested `node --test` invocations execute rather than skip.
 
-## 1.2 Emin Swarm MCP Adapter (`src/swarm-mcp.mjs`)
+## 1.2 Agent Emin MCP Adapter (`src/swarm-mcp.mjs`)
 
-**Emin Swarm** names the whole system; **Emin Orchestrator** names the General Lead. The `emin-swarm` MCP namespace keeps these control calls distinct from Kimi's own local sessions and background agents.
+**Agent Emin** names the whole system; **Emin Orchestrator** names the General Lead. Registering the stdio adapter as `agent-emin` keeps these control calls distinct from Kimi's own local sessions and background agents.
 
 ```text
 Kimi Code/Desktop
@@ -115,7 +115,7 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 - Live repo on VPS: `/opt/pi-durable-swarm` (pushing via single-repo deploy key to `eminogrande/code-emin-de`).
 - **No push-event deployment:** no tracked GitHub Actions/workflows or repository webhooks were found. Pushing or merging GitHub `main` does not itself update the VPS.
 - **GitHub `main` → VPS:** run `sudo /usr/local/bin/swarm-ctl pull` on the VPS. This is separate from Lead's self-update flow.
-- **VPS General Lead self-update:** General Lead already owns `code.emin.de` at `/opt/pi-durable-swarm`. The deterministic `lead-auto-backup-gate` (`onYield` hook in `src/hooks.mjs` / `src/daemon.mjs`) runs `sudo /usr/local/bin/swarm-ctl apply` whenever `lead` leaves modified files there, which:
+- **VPS General Lead self-update:** General Lead already owns `agent.emin.de` at `/opt/pi-durable-swarm`. The deterministic `lead-auto-backup-gate` (`onYield` hook in `src/hooks.mjs` / `src/daemon.mjs`) runs `sudo /usr/local/bin/swarm-ctl apply` whenever `lead` leaves modified files there, which:
   1. Runs `node --check` on `src/*.mjs` plus OptMem and MCP client tests (feeding errors back to the agent if anything fails).
   2. Blocks secrets (`.env`, `.sqlite`, `.pem`, `.key`, `authorized_keys`).
   3. Commits and pushes to `origin/main` (append-only; force-push blocked by `destructive-bash-guard`, rollbacks use `git revert`).
