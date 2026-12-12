@@ -1,5 +1,34 @@
 # Architecture, Auto Router, Hooks & Unix Socket
 
+The Pi keeps the owner inbox, revisions and spending key. A hosted scheduler can run during Pi downtime. Its task events are polled on demand. The CEA and workers use one payer address. The passkey page encrypts a derived EVM spending key to an ephemeral device key. No other credential domain is used for pairing.
+
+## Python preview · separate entry point
+
+The [new runtime](EMIN.md) keeps the owner inbox independent of background inference. A single process holds the scheduler lock. SQLite stores accepted messages, job revisions, deadlines, payment reservations and progress. The terminal and WhatsApp poller are separate clients. Neither waits for a worker. The owner can control a job during a model outage.
+
+```mermaid
+flowchart TD
+    User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]
+    Store --> Local["Explicit /local · one text request"]
+    Store <--> CEA["CEA · free or paid Auto"]
+    CEA --> PMA["PMA · optional project"]
+    PMA --> EWA["EWA · fresh assignment"]
+    EWA --> Store
+    PMA --> Store
+    PMA --> Pay["CEA wallet · x402"]
+    EWA --> Pay
+    CEA --> Pay
+    Pay --> Services["Configured inference and tools"]
+```
+
+Local requests have one independent runner slot alongside one CEA and two project slots. The local model sees only the submitted question. It cannot call tools, sign payments or forward the question to Auto. The normal revision check discards its result after a stop. The model server may continue computing until its request finishes.
+
+The default Auto profile calls the anonymous starter route while unpaired or when a payment is unresolved. For a paired wallet, the agent requests a quote and checks Base USDC against that exact amount before signing. If the balance is insufficient or the RPC fails, only inference falls back to free chat. An ambiguous signed request stays held for reconciliation. No tool is replayed. The starter transport ignores credentials and payment configuration.
+
+One-offs use the inbox. Named projects add continuity without another process. Managers fan out to bounded workers, review their results and return a report. Reports go directly to the owner's channel. The CEA can read recent job state. Each actor has a stable name for attribution. All paid calls draw from the same dedicated wallet. A separate Python loop lets this design control revision changes and payment replay without maintaining a patch to Mote's full agent loop.
+
+The numbered sections below cover the original Node implementation only.
+
 **How to read this.** Sections 0–5 describe behavior verifiable in this repository's code and tests. Sections 6–7 record deployment and benchmark history that was not re-verified in the current session; treat them as provenance, not current proof. [`README.md`](../README.md) is the short current-truth summary.
 
 ## 0. Target Operating Model

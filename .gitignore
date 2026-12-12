@@ -10,3 +10,8 @@ dist/
 __pycache__/
 bench/harbor-emin/source.tar
 test/_repro*
+.venv/
+.emin/
+**/wallets/
+whatsapp.key*
+*.gguf

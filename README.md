@@ -1,5 +1,19 @@
 # agent-emin-de
 
+Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent-checks.yml). All roles start with free hosted Auto chat. Use `/wallet atlas` for a registration link. Pair a funded wallet on the Pi to unlock paid Auto. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
+
+## Agent Emin for Raspberry Pi 5 · Python preview
+
+Use the Pi for the always-on service. Hosted Auto handles normal messages. Send `/local question` to run a single text request on a slow loopback model without blocking the CEA. The Mac can run a separate foreground test. See the [release checklist](docs/EMIN.md#release-checklist) and run `python3 scripts/check-services.py` to check the hosted routes without a wallet.
+
+[Setup, commands, WhatsApp and payments](docs/EMIN.md) · [Runtime design](docs/ARCHITECTURE.md)
+
+Start with `python3 -m emin init`, then run `python3 -m emin serve` and `python3 -m emin chat` in separate terminals. The Python path has no Node, Hermes or pi-durable dependency. It uses selected Mote functions, hosted inference, SQLite and OptMem. One optional CEA signing wallet funds every role without per-call prompts. The WhatsApp personal agent bridge is opt-in. Free chat requires the sponsor endpoint to be enabled.
+
+The old daemon remains available independently during the transition. No existing deployment or data is migrated by checkout.
+
+## Original Node proof of concept
+
 **Current truth.** `agent-emin-de` is a CLI-only swarm daemon built on `@earendil-works/pi-durable@1.5.2`. One process owns durable sessions, named orchestrators, workers, watchers, skills, and OptMem; operators reach it over a `0600` Unix socket, directly or after smartcard SSH. There is no browser UI. The primary domain is `agent.emin.de`; `code.emin.de` remains a legacy alias. Local `npm test` currently reports **107 passed, 1 skipped**; the skip is credential-dependent (`ROUTER_PAYMENTREQUIRED_API_KEY`). No live VPS verification is claimed here. Planned work is labeled; no external MCP service is configured, and GitHub auto-deploy is only proposed.
 
 ## Target architecture

@@ -1,0 +1,29 @@
+{
+  "auto": {
+    "url": "https://auto.paymentrequired.com/v1/chat/completions",
+    "model": "auto",
+    "x402": true
+  },
+  "work_model": "auto",
+  "workers": [
+    "research",
+    "builder",
+    "review"
+  ],
+  "parallel": 2,
+  "tools": {},
+  "cea_model": "auto",
+  "memory": "local",
+  "paymentrequired": true,
+  "circle": true,
+  "hub": "",
+  "delegate": true,
+  "free": {
+    "url": "https://auto.paymentrequired.com/v1/free/chat/completions",
+    "model": "free"
+  },
+  "local": {
+    "url": "http://127.0.0.1:9931/v1/chat/completions",
+    "model": "local"
+  }
+}

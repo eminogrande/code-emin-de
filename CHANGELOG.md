@@ -1,11 +1,25 @@
 # Changelog
 
+## 2026-12-12 · Pi with optional local inference
+
+- Added an independent /local queue, loopback-only transport, steering tests during a slow local reply, a macOS Python CI job and an unsigned deployment check for the router, wallet and tools.
+
+## 2026-12-12 · One owner and short turns
+
+- Changed the Python default to sponsored Auto chat, added name-first passkey links and enabled paid inference when the shared wallet covers the quote. A held payment suspends paid inference until reconciliation.
+- Added router-first inference, optional shared hosted memory, bounded tool discovery, direct charged CLI calls and encrypted passkey wallet pairing. Added a Linux CI workflow and regression coverage for live steering while a worker is blocked.
+
 All notable changes to `agent-emin-de` are recorded here in reverse chronological order.
 Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` in sync, pushes to GitHub, and reports a concise changelog in the turn summary.
 
 ---
 
 ## Unreleased
+
+### 2026-12-12 · Python preview
+
+- Added a separate lightweight CEA/PMA/EWA runtime, SQLite queue and steering, OptMem scopes, calendar, skill lookup and a pinned Mote refresh script with MIT attribution.
+- Added optional x402 v2 Base USDC signing from one shared CEA key, MCP over HTTP, a private WhatsApp text bridge, Linux user services and offline tests. Existing Node runtime and deployment remain intact.
 
 ### Documentation (2026-12-12 agent-emin-de branding)
 
