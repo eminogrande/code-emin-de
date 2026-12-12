@@ -98,6 +98,8 @@ class Store:
                     "SELECT 1 FROM charges WHERE job=? AND state='held'", (job,)).fetchone():
                 state = "paused"
                 event(db, job, "attention", "Payment unresolved. Check receipt before resuming.")
+            if state == "queued" and r["deadline"] is not None and time.time() > r["deadline"]:
+                raise ValueError("Deadline expired. Review previous effects before creating a fresh assignment.")
             db.execute("UPDATE jobs SET state=?, revision=revision+1,goal=? WHERE id=?", (state, goal, job))
             event(db, job, action, change or state)
             return state
