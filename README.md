@@ -16,6 +16,8 @@ Auto rechecks for unresolved payments before signing. Malformed quotes, receipts
 
 WhatsApp pins the first sender with a valid message ID and nonblank text, so the owner must message first. For [local WhatsApp follow-ups](docs/EMIN.md#whatsapp-personal-agent), send `/remind 1h 3 Call Sam` to receive three hourly reminders. Stop with `/remind cancel ID`. The bridge needs no hub, model or payment for these reminders.
 
+For new work the chat agent dispatches a short brief. The project manager must assign it before reporting a result; a missing assignment pauses the job. See the [PaymentRequired skill](emin/skills/paymentrequired/SKILL.md) for discovery and payment recovery.
+
 With a hub configured, `reminder` finds `tasks.create`. Poll `tasks.events` for results; hosted reminders do not push to WhatsApp.
 
 The old daemon remains available independently during the transition. No existing deployment or data is migrated by checkout.

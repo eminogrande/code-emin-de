@@ -2,6 +2,8 @@
 
 ## 2026-12-12 · Pi fallback, reminders and WhatsApp
 
+- Made the handoff explicit for small models: dispatch a short brief, assign before reporting, then check the worker's result. Added a project-turn regression and a PaymentRequired skill for the Pi.
+
 - Added owner-only `/remind` and `/remind cancel` for up to 30 local WhatsApp follow-ups without inference or payment. Reused calendar intervals and the SQLite outbox. Documented usage and added offline coverage for restarts, duplicate messages, owner checks, limits and cancellation.
 
 - Auto now checks for new holds inside the reservation transaction and falls back to free inference on malformed challenges, receipts or completion envelopes. Unconfirmed payments remain held for review.

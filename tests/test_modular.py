@@ -72,6 +72,22 @@ class Modular(unittest.TestCase):
             c.use(self.s, job, "cli", "tasks.events", {"after":0})
             self.assertEqual(post.call_args.args[3]["url"], "https://example.org/v1/tasks.events")
 
+    def test_project_first_turn_requests_assignment_not_an_answer(self):
+        self.s.submit("herbs", "Write a basil tip.")
+        job = self.s.claim("work")
+        messages = []
+        def model(job, agent, conversation, actions):
+            if agent.startswith("pma-") and actions:
+                messages.extend(conversation.copy())
+                return {"tool_calls":[{"id":"call-1", "function":{
+                    "name":"assign", "arguments":json.dumps({"worker":"builder","task":"One basil tip"})}}]}
+            return {"content":"Keep basil warm."}
+        with patch.object(self.a,"model",side_effect=model):
+            self.assertEqual(self.a.project(job),"Keep basil warm.")
+        self.assertIn("call assign",messages[0]["content"])
+        self.assertEqual(messages[1]["content"],"Write a basil tip.")
+        self.assertEqual(len(self.s.rows("SELECT id FROM events WHERE kind='assigned'")),1)
+
     def test_steer_during_blocked_worker(self):
         ready = threading.Event()
         release = threading.Event()
