@@ -1,6 +1,6 @@
 # agent-emin-de
 
-All roles prefer Auto with a shared spending key and fall back to the local model. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
+Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent-checks.yml). All roles prefer Auto with a shared spending key and fall back to the local model. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
 
 ## Agent Emin for Raspberry Pi 5 · Python preview
 
