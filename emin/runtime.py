@@ -57,8 +57,8 @@ def events(s, after):
 def serve(s, stop):
     with (s.home / "runner.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        s.recover()
         a = Agents(s)
+        s.recover()
         last = 0
         with a.pool, ThreadPoolExecutor(max_workers=4) as runner:
             active = {}

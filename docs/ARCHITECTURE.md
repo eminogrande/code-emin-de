@@ -4,6 +4,8 @@ The Pi keeps the owner inbox, revisions and spending key. A hosted scheduler can
 
 ## Python preview · separate entry point
 
+The client and service load partial settings over packaged defaults. The service validates its configuration before recovering interrupted jobs. A nonblocking check of the runner lock distinguishes a stopped worker from a queue with a running owner. Model discovery for explicit local questions is restricted to the configured loopback server.
+
 The [new runtime](EMIN.md) keeps the owner inbox independent of background inference. A single process holds the scheduler lock. SQLite stores accepted messages, job revisions, deadlines, payment reservations and progress. The terminal and WhatsApp poller are separate clients. Neither waits for a worker. The owner can control a job during a model outage.
 
 ```mermaid

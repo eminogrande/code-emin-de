@@ -5,10 +5,11 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import mote, pay
+from . import diagnostics, mote, pay
 from .store import Stale, ident
 from .catalog import Catalog
 from .upstream import _schema
@@ -40,13 +41,36 @@ def status(store, job_id=None):
         FROM jobs j {where} ORDER BY state IN ('running','queued','paused') DESC,id DESC LIMIT 12""", *args)
 
 
+def configuration(home):
+    defaults = json.loads((ROOT / "config.json").read_text())
+    supplied = json.loads((home/"config.json").read_text())
+    if not isinstance(supplied,dict):
+        raise ValueError("config.json must contain a JSON object")
+    cfg = {**defaults, **supplied}
+    for key in ("local","auto","free"):
+        if not isinstance(cfg[key],dict):
+            raise ValueError(f"{key} must contain an endpoint configuration")
+        cfg[key] = {**defaults[key], **cfg[key]}
+        if not all(isinstance(cfg[key][k],str) and cfg[key][k].strip() for k in ("url","model")):
+            raise ValueError(f"Set {key}.url and {key}.model")
+    # A custom Auto endpoint must explicitly opt into payment.
+    if cfg["auto"]["url"] != defaults["auto"]["url"] and "x402" not in supplied["auto"]:
+        cfg["auto"]["x402"] = False
+    for key in ("cea_model","work_model"):
+        provider = cfg[key]
+        if not isinstance(provider,str) or not isinstance(cfg.get(provider),dict) or not cfg[provider].get("url"):
+            raise ValueError(f"Set {key} to an available model profile")
+    if not isinstance(cfg["workers"],list) or not isinstance(cfg["tools"],dict):
+        raise ValueError("Use an array for workers and an object for tools")
+    if type(cfg["parallel"]) is not int:
+        raise ValueError("Set parallel to an integer")
+    return cfg
+
+
 class Agents:
     def __init__(self, store):
         self.s = store
-        self.cfg = json.loads((store.home / "config.json").read_text())
-        defaults = json.loads((ROOT / "config.json").read_text())
-        for name in ("free", "local"):
-            self.cfg.setdefault(name, defaults[name])
+        self.cfg = configuration(store.home)
         self.soul = (store.home / "SOUL.md").read_text()
         self.mem = self.cfg.get("memory","local")
         if self.mem not in ("local","hosted","off") or (self.mem=="hosted" and not self.cfg.get("hub")):
@@ -111,8 +135,14 @@ class Agents:
                 "max_tokens": 240 if agent == "cea" else 256 if provider=="free" else 1536, **cfg.get("request", {})}
         if schemas:
             data["tools"] = schemas
-        r, _ = pay.post(self.s, job, agent, cfg, data,
-                        timeout=8 if agent == "cea" else 90)
+        try:
+            r, _ = pay.post(self.s, job, agent, cfg, data,
+                            timeout=8 if agent == "cea" else 90)
+        except OSError as exc:
+            if provider != "free":
+                raise
+            reason = f"HTTP {exc.code}" if isinstance(exc,urllib.error.HTTPError) else "network error"
+            raise RuntimeError(f"Free Auto unavailable ({reason}). Try /local for a text answer or run python3 -m emin doctor.") from exc
         choice = r["choices"][0]
         if choice.get("finish_reason") not in ("stop", "tool_calls"):
             raise ValueError("Incomplete model response")
@@ -297,8 +327,18 @@ class Agents:
 
     def local(self, job):
         cfg = self.cfg["local"]
-        spec = {"url":cfg["url"], "loopback":True}
-        data = {"model":cfg["model"], "stream":False, "max_tokens":128,
+        spec = {"url":diagnostics.endpoint(cfg["url"]), "loopback":True}
+        model = cfg["model"]
+        if model=="local":
+            try:
+                ids = diagnostics.models(spec["url"])
+            except (OSError,ValueError,KeyError,TypeError):
+                ids = []  # Some compatible servers only implement chat.
+            if len(ids)==1:
+                model = ids[0]
+            elif len(ids)>1 and model not in ids:
+                raise ValueError("Multiple local models. Set local.model to the desired model ID.")
+        data = {"model":model, "stream":False, "max_tokens":128,
                 "messages":[{"role":"user","content":job["goal"]}]}
         try:
             reply, _ = pay.post(self.s, job, "local", spec, data, timeout=120)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 · Startup and deployment checks
+
+- Fixed startup with partial settings, added local diagnostics and single-model detection, and made the installer verify that the service owns the queue. Free endpoint outages now identify the HTTP failure and the local alternative.
+
 ## 2026-12-12 · Pi with optional local inference
 
 - Added an independent /local queue, loopback-only transport, steering tests during a slow local reply, a macOS Python CI job and an unsigned deployment check for the router, wallet and tools.

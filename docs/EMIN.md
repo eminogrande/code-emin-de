@@ -2,6 +2,15 @@
 
 A personal Python runtime for a single owner. Start with an inbox. Name a project when a repository, a recurring job or a set of decisions needs continuity. A PMA can assign workers without asking. Each worker keeps a stable name, starts a clean conversation and shares the CEA wallet. No per-payment approval.
 
+## Startup troubleshooting
+
+1. Run `python3 -m emin doctor` with the same Python interpreter and EMIN_HOME used by the service. It reads local status and asks the configured loopback server for its model list. It never sends a prompt, signs or prints keys.
+2. If the runner is stopped, start `python3 -m emin serve` in a separate terminal. For a systemd install use `systemctl --user restart emin.service`. Review queued jobs before restarting if the installation is already funded.
+3. Check `local.url` against your actual server. With the placeholder model `local`, an unambiguous OpenAI-compatible model list selects the sole served ID on each /local request. For multiple models specify `local.model` explicitly. The client accepts localhost, 127.0.0.1 and ::1 and bypasses proxies. A missing model-list endpoint is allowed when the configured ID works.
+4. If the hosted endpoint returns HTTP 404, try `/local Say hello` for a local text answer. Ordinary chat still requires a working Auto endpoint. Run `python3 scripts/check-services.py` separately to test the public routes.
+
+Configuration overlays packaged defaults in memory. Existing settings and wallet files stay on disk. Custom Auto URLs require explicit x402 opt-in. Restart after changing configuration.
+
 ## Release checklist
 
 1. From the repository root run `python3 scripts/check-services.py`. This sends an unsigned test prompt, reads public metadata and checks for a Base USDC challenge. The starter route uses operator funds. No spending key is loaded. A 402 verifies only the challenge. Check actual settlement separately.
