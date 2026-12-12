@@ -19,7 +19,7 @@ def emit(obj):
 
 def main():
     p = argparse.ArgumentParser(description="Agent Emin · start serve once, use chat or send from any terminal.")
-    p.add_argument("action", choices="init doctor serve chat send status events note recall wallet pair tool charges settle whatsapp-key whatsapp".split())
+    p.add_argument("action", choices="init doctor transcribe serve chat send status events note recall wallet pair tool charges settle whatsapp-key whatsapp".split())
     p.add_argument("args", nargs="*")
     opts = p.parse_args()
     args, cmd = opts.args, opts.action
@@ -27,6 +27,15 @@ def main():
     stop = threading.Event()
     if cmd == "init":
         print(s.home)
+    elif cmd == "transcribe":
+        from .voice import transcribe, LIMIT
+        if len(args)!=1:
+            p.error("transcribe FILE")
+        with open(args[0],"rb") as audio:
+            raw = audio.read(LIMIT+1)
+        if len(raw)>LIMIT:
+            p.error("Use audio under 4 MiB")
+        print(transcribe(s.home.resolve(),raw))
     elif cmd == "doctor":
         emit(diagnostics.report(s, configuration(s.home)))
     elif cmd == "serve":

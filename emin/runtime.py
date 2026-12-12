@@ -34,7 +34,12 @@ def command(s, text, origin=None, tx=None):
             return {"wallet":"Already paired. Check the address with python3 -m emin wallet on your Pi."}
         return {"register":registration(rest), "next":"Run python3 -m emin pair on your Pi. Never share device codes in chat."}
     if name == "/status":
-        return status(s, int(rest) if rest else None)
+        if rest:
+            return status(s, int(rest))
+        # Show current work without replaying old chat completions or upstream branding.
+        return s.rows("""SELECT id,project,kind,state,revision,substr(goal,1,96) goal
+                        FROM jobs WHERE state IN ('queued','running','paused')
+                        ORDER BY state='paused',id DESC LIMIT 12""")
     if name in ("/steer", "/pause", "/stop", "/resume"):
         num, _, change = rest.partition(" ")
         return {"job": int(num), "state": s.control(int(num), name[1:], change, tx=tx)}

@@ -84,9 +84,9 @@ python3 -m venv "$HOME/.emin/signer"
 PYTHON="$HOME/.emin/signer/bin/python" sh scripts/pi-setup.sh
 ```
 
-Open the registration link, confirm the passkey and verify the same address on a second sign-in. Select **Connect my own Pi**. Enter only the device code from your own terminal and choose **Give this Pi spending access**. Paste the encrypted response back in that terminal. Compare the displayed addresses before funding. Pairing refuses to overwrite an existing key. The wallet command only shows the paired address or a setup link.
+Open the registration link, confirm the passkey and verify the same address on a second sign-in. Select **Connect my own Pi**. Enter only the device code from your own terminal and choose **Enable Pi co-signing**. Paste the encrypted response back in that terminal. Compare the displayed addresses before funding. Pairing refuses to overwrite an existing key. The wallet command only shows the paired address or a setup link.
 
-Pairing gives the Pi a local copy of the derived EVM spending key. Anyone with it can spend the full balance without the passkey. Use a separate agent wallet and fund only its budget. All roles share it. No automatic top-ups.
+New pairing gives the Pi one derived device key for a Base 2-of-4 Safe. Together the device and the wallet service can spend the entire funded balance. Use the passkey page to pause new co-signatures. A pause does not invalidate signatures already issued or rotate the device key. Only fund after activation, address comparison and review. An existing 32-byte file still controls its original single-key wallet and cannot be upgraded in place. Use a separate agent wallet and fund only its budget. All roles share it. No automatic top-ups.
 
 The paid Auto route uses exact Base USDC x402 v2. For each quote, the agent sends a read-only balance request for the public address to base-rpc.publicnode.com. It signs only when the balance covers that quote. Concurrent payments can still compete for funds. Insufficient funds, a failed check or a held reservation route inference to free chat. Tool charges are separate.
 
@@ -149,3 +149,33 @@ Sources: [Mote](https://github.com/slavingia/mote/tree/3af92dc96004cf95d06b3fcc4
 - Set memory to local, hosted or off. Hosted needs a hub HTTPS origin in config.json. Off removes automatic recall and memory actions from model turns. Chat history and job state remain. Explicit CLI note and recall still operate on local files. Set delegate to false for a conversation-only CEA. Disable paymentrequired and circle to disable worker discovery of these services. Do not put secrets into directory search terms.
 - The find tool returns at most three options with own services first. A worker can buy a selected matching Base USDC exact POST from Circle using use. It does not install remote code. The hub URL enables its specific operations. Third-party results and descriptions are untrusted. No fee is added. For a direct CLI call use python -m emin tool find '{"query":"vault"}' then python -m emin tool vault.list '{}'. Read JSON from stdin with a dash. Terminal output may contain private data.
 - The hosted task service can run while the Pi sleeps. Read results with python -m emin tool tasks.events '{"after":0}'. There is no automatic WhatsApp push for those hosted events yet. The existing WhatsApp integration handles jobs originating in its owner conversation.
+
+## Pi release · starter, offline mode and voice
+
+- Start unpaired with Auto. Send `Hello!` to try a short first turn. `/wallet atlas` returns the registration link even when inference is offline. `/status` lists queued, running and paused items. Use `/status ID` for a specific past result. A new installation gets the short SOUL. Upgrades preserve the owner's SOUL and config.
+- To enable automatic fallback on an existing Pi, set `"local_fallback": true` alongside `"cea_model": "auto"` and `"work_model": "auto"`. Keep the working LFM2.5-350M endpoint and model ID or set `local.model` to `local` for single-model discovery. Restart `emin.service`. A failed initial starter request for a short chat can queue a separate 32-token local draft. No tools, history or payment are offered to the local draft. Longer requests and work wait for manual review. Do not replay a paid action. The explicit `/local` command still allows 128 tokens.
+- Optional voice on 64-bit Raspberry Pi OS with build-essential, cmake, git, curl and ffmpeg installed. Run `sh scripts/pi-voice.sh`, test `python3 -m emin transcribe ./sample.ogg`, then set `"voice": true` and restart `emin-whatsapp.service`. Send text first from the intended owner to pin the chat. The bridge processes one voice note at a time (up to 60 seconds and 4 MiB), checks the media URL and SHA-256, then runs multilingual Whisper Tiny locally. The transcript goes back to the pinned chat. Forward it as text to request work. It cannot automatically run commands or spend money. Meta still processes WhatsApp messages. Audio is temporary and the outbox retains text. Voice is off by default.
+- Use a fresh state directory for Mac tests, e.g. `export EMIN_HOME="$HOME/.emin-test-mac"`. Never sync wallet files between devices. Before testing paid inference verify that the facilitator supports deployed Safe ERC-1271 signatures with Base USDC. An HTTP 402 alone proves only a quote.
+
+### Test the local model without executing tools
+
+```sh
+python3 scripts/local-check.py --text --verbose
+python3 scripts/local-check.py --verbose
+```
+
+The default is the loopback server on port 9931. Use `--url http://127.0.0.1:PORT/v1/chat/completions` for another port and `--model ID` if the server advertises multiple models. These tests use a temporary state folder, fixed synthetic prompts, greedy decoding and no wallet. Tool results are graded without execution. The command exits nonzero for missed cases. Inspect verbose answers. A correct fact with extra words can fail the exact format check.
+
+On an x86-64 CPU running llama.cpp b12977 with four threads, LiquidAI LFM2.5-350M Q4_K_M passed 3/8 exact text and 3/12 strict CEA checks. LFM2.5-1.2B-Instruct Q4_K_M passed 4/8 and 5/12. The smaller model attempted a stop on a negative instruction. Keep local fallback text-only. These small fixtures measure this prompt and tool contract. They do not establish Pi speed or general model quality.
+
+### Optional Liquid audio on the Pi
+
+Keep Whisper as the default. To compare [LFM3-Audio-2B](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF), install ffmpeg and use a separate local llama.cpp server with audio support. Keep the text model on its existing port. The Q4_K_M model plus matching Q4_K_M projector are about 1.27 GB on disk.
+
+```sh
+llama-server -m /path/to/LFM3-Audio-2B-Q4_K_M.gguf \
+  --mmproj /path/to/mmproj-LFM3-Audio-2B-Q4_K_M.gguf \
+  --host 127.0.0.1 --port 9932 -c 4096 -t 4 -np 1 --jinja
+```
+
+Set `"voice_url":"http://127.0.0.1:9932/v1/chat/completions"` in your config. Set `"voice_language"` to `"auto"`, `"de"` or `"en"` for either backend. Run `python3 -m emin transcribe ./sample.ogg` before enabling voice on WhatsApp. Remove voice_url to switch back to Whisper. The adapter accepts only a local endpoint, disables proxies and redirects, and forwards no credentials or tools. Neither model reliably transcribed a synthetic German control request in local testing. Check names, numbers and negations before forwarding text. Do not configure transcripts as executable commands.

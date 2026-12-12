@@ -36,7 +36,11 @@ def wallet(home, agent, create=False):
             out.write(bytes(Account.create().key))
     if file.is_symlink() or file.stat().st_mode & 0o077:
         raise PermissionError("Wallet must be a private file")
-    return Account.from_key(file.read_bytes())
+    data = file.read_bytes()
+    if len(data)==32:  # Existing test wallets retain their original account.
+        return Account.from_key(data)
+    from .safe import Safe
+    return Safe(json.loads(data))
 
 
 def balance(address):
@@ -85,8 +89,10 @@ def sign(account, challenge, q, nonce=None):
     auth = {"from": account.address, "to": q["payTo"], "value": q["amount"],
             "validAfter": str(now - 60), "validBefore": str(now + q["maxTimeoutSeconds"]),
             "nonce": nonce or "0x" + secrets.token_hex(32)}
-    signed = account.sign_typed_data(**typed(auth))
-    payload = {"signature": "0x" + signed.signature.hex(), "authorization": auth}
+    from .safe import Safe
+    signature = (account.authorize(auth) if isinstance(account,Safe)
+                 else "0x"+account.sign_typed_data(**typed(auth)).signature.hex())
+    payload = {"signature":signature, "authorization": auth}
     return base64.b64encode(json.dumps(dict(x402Version=2, resource=challenge["resource"],
                                              accepted=q, payload=payload)).encode()).decode()
 

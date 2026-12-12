@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-12 · Local evaluation
+
+- Added a no-execution CPU model check and optional loopback Liquid speech recognition. Added a regression for a malformed stop call seen in a local model test.
+
+## 2026-12-12 · Small CEA, optional voice and Safe v2
+
+- Reduced CEA history and job context, moved personal recall to an explicit action, omitted tool schemas on first greetings and allowed more time for sponsored replies. Current status avoids old chat content.
+- Added an opt-in local fallback queue, local CLI transcription and a separate owner-only WhatsApp voice worker with no automatic actions.
+- New pairing accepts only a name-bound Safe v2 device key. Existing single-key files remain separate. The local signer verifies the counter-signature before releasing the x402 payload.
+
+
 ## 2026-12-12 · Pi fallback, reminders and WhatsApp
 
 - Made the handoff explicit for small models: dispatch a short brief, assign before reporting, then check the worker's result. Added a project-turn regression and a PaymentRequired skill for the Pi.
