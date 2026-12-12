@@ -59,6 +59,19 @@ class Modular(unittest.TestCase):
         self.assertEqual(len(json.loads(c.discover("tasks"))),3)
         self.assertRaises(ValueError,c.use,self.s,{},"worker","https://unlisted.example",{})
 
+    def test_reminder_discovery_and_event_polling(self):
+        c = Catalog({"hub":"https://example.org", "circle":False})
+        self.assertEqual(json.loads(c.discover("reminder"))[0]["id"], "tasks.create")
+        self.s.submit("inbox", "remind me")
+        job = self.s.claim("work")
+        args = {"operation":"reminder", "at":1800000000, "args":{"text":"call back"}}
+        with patch("emin.pay.post", return_value=({}, {})) as post:
+            c.use(self.s, job, "ewa-builder", "tasks.create", args)
+            self.assertEqual(post.call_args.args[3:], ({"url":"https://example.org/v1/tasks.create", "x402":True}, args))
+            c.discover_local("tasks.events")
+            c.use(self.s, job, "cli", "tasks.events", {"after":0})
+            self.assertEqual(post.call_args.args[3]["url"], "https://example.org/v1/tasks.events")
+
     def test_steer_during_blocked_worker(self):
         ready = threading.Event()
         release = threading.Event()

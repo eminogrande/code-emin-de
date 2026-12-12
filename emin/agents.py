@@ -143,8 +143,10 @@ class Agents:
                 raise
             reason = f"HTTP {exc.code}" if isinstance(exc,urllib.error.HTTPError) else "network error"
             raise RuntimeError(f"Free Auto unavailable ({reason}). Try /local for a text answer or run python3 -m emin doctor.") from exc
-        choice = r["choices"][0]
-        if choice.get("finish_reason") not in ("stop", "tool_calls"):
+        choices = r.get("choices") if isinstance(r, dict) else None
+        choice = choices[0] if isinstance(choices, list) and choices else None
+        if (not isinstance(choice, dict) or not isinstance(choice.get("message"), dict)
+                or choice.get("finish_reason") not in ("stop", "tool_calls")):
             raise ValueError("Incomplete model response")
         return choice["message"]
 

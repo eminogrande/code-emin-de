@@ -8,6 +8,8 @@ The client and service load partial settings over packaged defaults. The service
 
 The [new runtime](EMIN.md) keeps the owner inbox independent of background inference. A single process holds the scheduler lock. SQLite stores accepted messages, job revisions, deadlines, payment reservations and progress. The terminal and WhatsApp poller are separate clients. Neither waits for a worker. The owner can control a job during a model outage.
 
+The WhatsApp bridge uses the calendar’s `following` interval calculation in its existing sender loop. Unlike calendar work, `/remind` creates no model job. Inbound deduplication and schedule creation share a SQLite transaction. Each due occurrence consumes one repeat and records its outbox ID atomically. The sender checks the pinned owner again and schedules the next interval from dispatch so downtime cannot cause a burst. Hosted task events remain pull-only.
+
 ```mermaid
 flowchart TD
     User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]

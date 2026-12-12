@@ -214,8 +214,9 @@ class HTTP(LocalServer):
         self.assertFalse(self.s.rows("SELECT * FROM charges"))
 
 
-    @unittest.skipUnless(importlib.util.find_spec("eth_account"), "optional signer")
-    def test_free_then_funded_then_uncertain(self):
+    @patch.object(pay, "sign", return_value="test-signature")
+    @patch.object(pay, "wallet")
+    def test_free_then_funded_then_uncertain(self, wallet, sign):
         self.a.cfg["auto"]["url"] = self.url
         job = self.job()
         def ask():
@@ -230,28 +231,66 @@ class HTTP(LocalServer):
             if body["model"]=="auto":
                 if not h.get("Payment-Signature"):
                     return 402, {}, {"Payment-Required":enc(challenge)}
-                if fail:
+                if fail == "lost":
                     return 502, {}, {}
                 headers["Payment-Response"] = enc(dict(success=True,network=pay.NETWORK,
-                    transaction="0x"+"ab"*32,payer=account.address))
+                    transaction=None if fail else "0x"+"ab"*32,payer=account.address))
             else:
                 self.assertNotIn("Payment-Signature",h)
             return 200, {"choices":[{"message":{"content":body["model"]},"finish_reason":"stop"}]}, headers
         self.respond = respond
         fail = False
         self.assertEqual(ask(),"free")
-        account = pay.wallet(self.s.home,"cea",True)
-        with patch.object(pay,"balance",side_effect=[0,122,123,1000]) as balance:
+        (self.s.home / "wallets").mkdir()
+        (self.s.home / "wallets/cea").touch()
+        account = wallet.return_value
+        account.address = "0x" + "cd"*20
+        with patch.object(pay,"balance",side_effect=[0,122,123,1000,1000]) as balance:
             self.assertEqual(ask(),"free")
             self.assertEqual(ask(),"free")
             self.assertFalse(self.s.rows("select id from charges"))
             self.assertEqual(ask(),"auto")
-            fail = True
-            self.assertEqual(ask(),"free")
-            self.assertEqual(ask(),"free")
-            self.assertEqual(balance.call_count,4)
-        self.assertEqual(sum("Payment-Signature" in h for _,h in self.requests),2)
-        self.assertEqual(self.s.rows("select state from charges order by rowid"),[{"state":"paid"},{"state":"held"}])
+            for fail in ("lost", "malformed"):
+                self.assertEqual(ask(),"free")
+                self.assertEqual(ask(),"free")
+                held, = self.s.rows("SELECT id FROM charges WHERE state='held'")
+                self.assertIn(held["id"], self.s.rows("SELECT text FROM events WHERE kind='attention' ORDER BY id DESC")[0]["text"])
+                if fail == "lost":
+                    self.s.settle(held["id"])
+            self.assertEqual(balance.call_count,5)
+        self.assertEqual(sign.call_count,3)
+        self.assertEqual(sum("Payment-Signature" in h for _,h in self.requests),3)
+        self.assertEqual(self.s.rows("select state from charges order by rowid"),[{"state":"paid"},{"state":"void"},{"state":"held"}])
+
+    def test_unusable_auto_responses_fall_back_unsigned(self):
+        (self.s.home / "wallets").mkdir()
+        (self.s.home / "wallets/cea").touch()
+        self.a.cfg["auto"]["url"] = self.url
+        job = self.job()
+        for broken in ((402, {}, {}), (402, {}, {"Payment-Required":"e30="}),
+                       (200, {"choices":[]}, {}), (200, {"choices":[{"finish_reason":"stop", "message":None}]}, {})):
+            with self.subTest(response=broken):
+                self.respond = lambda b, h: broken if b["model"] == "auto" else (
+                    200, {"choices":[{"message":{"content":"free"},"finish_reason":"stop"}]}, {})
+                self.assertEqual(self.a.model(job, "ewa-builder", [], [])["content"], "free")
+        self.assertFalse(self.s.rows("SELECT id FROM charges"))
+
+    def test_auto_rechecks_holds_after_balance_lookup(self):
+        (self.s.home / "wallets").mkdir()
+        (self.s.home / "wallets/cea").touch()
+        self.a.cfg["auto"]["url"] = self.url
+        job, other = self.job(), self.job()
+        def balance(_):
+            self.s.reserve(other, "ewa-builder", "cea", "pending", 1, "test")
+            return 10
+        self.respond = lambda b, h: ((402, {}, {"Payment-Required":"e30="}) if b["model"] == "auto" else
+            (200, {"choices":[{"message":{"content":"free"},"finish_reason":"stop"}]}, {}))
+        with patch.object(pay, "wallet"), patch.object(pay, "balance", side_effect=balance), \
+                patch.object(pay, "quote", return_value={"amount":"1", "payTo":"test"}), \
+                patch.object(pay, "sign", return_value="test-signature") as sign:
+            self.assertEqual(self.a.model(job,"cea",[],[])["content"], "free")
+            sign.assert_not_called()
+        self.assertEqual(self.s.rows("SELECT id FROM charges"), [{"id":"pending"}])
 
     def test_end_to_end(self):
         replies = iter([call("dispatch", project="docs", brief="build"),
@@ -332,6 +371,73 @@ class Channel(Base):
         self.assertEqual(len(sends), 2)
         self.assertEqual(sends[1]["to"], "user:one")
         self.assertEqual(self.s.rows("select cursor from wa")[0]["cursor"], 123)
+
+    def test_only_valid_owner_text_can_pin_and_steer(self):
+        whatsapp.init(self.s)
+        job = self.job()
+        msgs = [{"type":"text", "from":"user:other", "id":"bad", "text":{}},
+                {"type":"text", "from":"user:one", "id":"1", "text":{"body":"/status"}},
+                {"type":"text", "from":"user:other", "id":"2", "text":{"body":f"/stop {job['id']}"}},
+                {"type":"text", "from":"user:one", "id":"large", "text":{"body":"/status 999999999999999999999"}},
+                {"type":"text", "from":"user:one", "id":"3", "text":{"body":f"/pause {job['id']}"}}]
+        whatsapp.ingest(self.s, {"entry":[{"changes":[{"field":"messages","value":{"messages":msgs}}]}], "next_offset":4})
+        self.assertEqual(self.s.rows("SELECT owner FROM wa"), [{"owner":"user:one"}])
+        self.assertEqual(runtime.status(self.s,job["id"])[0]["state"], "paused")
+        self.assertEqual(self.s.rows("SELECT id FROM inbound ORDER BY id"), [{"id":"1"},{"id":"3"},{"id":"large"}])
+
+    @patch("emin.whatsapp.time.time", return_value=1800000000)
+    def test_owner_reminders_restart_and_cancel(self, clock):
+        whatsapp.init(self.s)
+        sends = []
+
+        def message(mid, body, owner="user:one"):
+            msg = {"type":"text", "from":owner, "id":mid, "text":{"body":body}}
+            whatsapp.ingest(self.s, {"entry":[{"changes":[{"field":"messages", "value":{"messages":[msg]}}]}],
+                                     "next_offset":1})
+
+        for _ in range(2):
+            message("create", "/remind 1h 2 Call Sam")
+        message("foreign", "/remind cancel 1", "user:other")
+        whatsapp.deliver(self.s, sends.append)
+        self.assertIn("/remind cancel 1", sends.pop()["text"]["body"])
+        clock.return_value += 3599
+        self.assertIsNone(whatsapp.deliver(self.s, self.fail))
+        clock.return_value += 7201  # Coalesce downtime, even across another restart before send.
+        self.s = runtime.setup(self.s.home)
+        whatsapp.init(self.s)
+        whatsapp.queue_reports(self.s)
+        with self.s.db(True) as db:
+            db.execute("UPDATE wa SET owner='user:other'")
+        clock.return_value += 7200
+        self.assertIsNone(whatsapp.deliver(self.s, self.fail))
+        with self.s.db(True) as db:
+            db.execute("UPDATE wa SET owner='user:one'")
+        self.s = runtime.setup(self.s.home)
+        whatsapp.init(self.s)
+        whatsapp.deliver(self.s, sends.append)
+        self.assertIsNone(whatsapp.deliver(self.s, self.fail))
+        clock.return_value += 3600
+        whatsapp.deliver(self.s, sends.append)
+        self.assertEqual([m["to"] for m in sends], ["user:one"] * 2)
+        self.assertTrue(all("Call Sam" in m["text"]["body"] for m in sends))
+        clock.return_value += 3600
+        self.assertIsNone(whatsapp.deliver(self.s, self.fail))
+
+        message("more", "/remind 5m 3 Stretch")
+        whatsapp.deliver(self.s, sends.append)
+        clock.return_value += 300
+        whatsapp.queue_reports(self.s)
+        message("stop", "/remind cancel 2")
+        whatsapp.deliver(self.s, sends.append)
+        self.assertIn("Cancelled", sends[-1]["text"]["body"])
+        for bad in ("0m 3", "5m 0", "5m 31"):
+            message(bad, f"/remind {bad} invalid")
+            whatsapp.deliver(self.s, sends.append)
+            self.assertIn("Usage", sends[-1]["text"]["body"])
+        clock.return_value += 86400
+        self.assertIsNone(whatsapp.deliver(self.s, self.fail))
+        self.assertFalse(self.s.rows("SELECT id FROM jobs"))
+        self.assertFalse(self.s.rows("SELECT id FROM charges"))
 
     def test_ambiguous_send_not_replayed(self):
         whatsapp.init(self.s)

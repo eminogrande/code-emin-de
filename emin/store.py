@@ -177,11 +177,14 @@ class Store:
         with self.db(True) as db:
             db.execute("INSERT OR REPLACE INTO budgets VALUES(?,?)", (ident(scope), cap))
 
-    def reserve(self, job, agent, scope, key, amount, payee):
+    def reserve(self, job, agent, scope, key, amount, payee, *, require_clear=False):
         if type(amount) is not int or not 0 < amount < 2**63:
             raise ValueError("Invalid price")
         with self.db(True) as db:
             self.check(db, job)
+            # Another worker may have reserved funds during Auto's quote or balance lookup.
+            if require_clear and db.execute("SELECT 1 FROM charges WHERE scope=? AND state='held'", (scope,)).fetchone():
+                raise ValueError("Payment unresolved. Check receipts before paying for Auto.")
             cap = db.execute("SELECT cap FROM budgets WHERE scope=?", (scope,)).fetchone()
             used = db.execute("SELECT coalesce(sum(amount),0) FROM charges WHERE scope=? AND state!='void'",
                               (scope,)).fetchone()[0]

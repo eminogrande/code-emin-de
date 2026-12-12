@@ -66,6 +66,10 @@ systemctl --user enable --now emin-whatsapp.service
 
 Send a new message to the agent after starting the bridge. The first valid sender is pinned. New traffic only. Long polling needs no inbound port. Text, commands, acknowledgements and job reports for WhatsApp-originated work are supported. Messages are deduplicated by ID. A lost send response is recorded as unknown and never automatically resent. Stop any other poller first. Restart this service after rotating its key. No WhatsApp token is required for the CLI or tests.
 
+For a recurring follow-up, send `/remind 1h 3 Call Sam` in the pinned WhatsApp chat. The first reminder arrives after one hour, then twice more at hourly intervals. Use 1–99 followed by `m`, `h` or `d` (minutes, hours or 24-hour days), 1–30 total sends and up to 1,000 characters of plain text. Only this command opts in. The reply includes the exact stop command, e.g. `/remind cancel 1`. Cancellation stops queued and future reminders, not a send already in progress.
+
+The bridge stores the schedule in local SQLite. Keep the bridge running for delivery. After downtime it sends one overdue reminder, not a backlog. It never submits reminder text to a model, a payment service or the hosted task hub. Hosted reminders remain separate and require polling.
+
 The key is a local mode-0600 file. This is an owner-only installation. Do not expose the state directory or run untrusted processes as the same OS user. Meta processes these agent chats. Keep passwords and signing keys out of messages.
 
 ## One shared CEA wallet

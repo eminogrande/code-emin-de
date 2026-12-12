@@ -12,6 +12,12 @@ Use the Pi for the always-on service. Hosted Auto handles normal messages. Send 
 
 Start with `python3 -m emin init`, then run `python3 -m emin serve` and `python3 -m emin chat` in separate terminals. The Python path has no Node, Hermes or pi-durable dependency. It uses selected Mote functions, hosted inference, SQLite and OptMem. One optional CEA signing wallet funds every role without per-call prompts. The WhatsApp personal agent bridge is opt-in. Free chat requires the sponsor endpoint to be enabled.
 
+Auto rechecks for unresolved payments before signing. Malformed quotes, receipts or completion envelopes fall back to free inference; an unconfirmed signed charge stays held. Check `python3 -m emin charges` before reconciling it. Tool calls are not retried.
+
+WhatsApp pins the first sender with a valid message ID and nonblank text, so the owner must message first. For [local WhatsApp follow-ups](docs/EMIN.md#whatsapp-personal-agent), send `/remind 1h 3 Call Sam` to receive three hourly reminders. Stop with `/remind cancel ID`. The bridge needs no hub, model or payment for these reminders.
+
+With a hub configured, `reminder` finds `tasks.create`. Poll `tasks.events` for results; hosted reminders do not push to WhatsApp.
+
 The old daemon remains available independently during the transition. No existing deployment or data is migrated by checkout.
 
 ## Original Node proof of concept

@@ -136,7 +136,7 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
         with exc:
             if exc.code != 402 or not spec.get("x402"):
                 raise
-            challenge = decode(exc.headers["Payment-Required"])
+            challenge = decode(exc.headers.get("Payment-Required", ""))
         target = url
         if url.startswith("https://mail.paymentrequired.com/v1/"):
             args = dict(body)
@@ -147,11 +147,15 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
                 args["text"],args["subject"] = args["text"].strip(),args["subject"].strip()
             doc = json.dumps({"args":args,"tool":op},sort_keys=True,separators=(",",":"),ensure_ascii=False)
             target += "?request=" + hashlib.sha256(doc.encode()).hexdigest()
-        q = quote(challenge, target)
+        try:
+            q = quote(challenge, target)
+            bound_nonce = challenge.get("extensions", {}).get("pr-bound-nonce")
+        except (KeyError, TypeError, AttributeError) as err:
+            raise ValueError("Malformed payment challenge") from err
         if spec.get("external") and (q["amount"]!=spec["price"] or q["payTo"].lower()!=spec["payee"].lower()):
             raise ValueError("Directory price or payee changed. Rediscover before payment.")
         nonce = None
-        if challenge.get("extensions",{}).get("pr-bound-nonce"):
+        if bound_nonce:
             h["X-PR-Salt"] = salt = secrets.token_hex(16)
             nonce = "0x" + hashlib.sha256(b"pr-v1\n" + url.encode() + b"\n" + data + b"\n" + salt.encode()).hexdigest()
         account = wallet(store.home, "cea")
@@ -159,7 +163,8 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
             raise ValueError("Insufficient Base USDC for Auto")
         key = secrets.token_hex(16)
         scope = "cea"
-        store.reserve(job, agent, scope, key, int(q["amount"]), q["payTo"])
+        store.reserve(job, agent, scope, key, int(q["amount"]), q["payTo"],
+                      require_clear=spec.get("check_balance", False))
         try:
             h["Payment-Signature"] = sign(account, challenge, q, nonce)
         except Exception:
@@ -171,11 +176,14 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
         except Exception as exc:
             raise RuntimeError(f"Check payment {key} before resuming") from exc
         with resp:
-            result = decode(resp.headers.get("Payment-Response", ""))
-            tx = result.get("transaction", "")
-            if (result.get("success") is not True or result.get("network") != NETWORK
-                    or not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx)
-                    or result.get("payer", account.address).lower() != account.address.lower()):
+            try:
+                result = decode(resp.headers.get("Payment-Response", ""))
+            except ValueError as err:
+                raise RuntimeError(f"Unconfirmed payment {key}") from err
+            tx = result.get("transaction") if isinstance(result, dict) else None
+            if (not isinstance(tx, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx)
+                    or not int(tx, 16) or result.get("success") is not True or result.get("network") != NETWORK
+                    or str(result.get("payer", account.address)).lower() != account.address.lower()):
                 raise RuntimeError(f"Unconfirmed payment {key}")
             store.settle(key, tx)
             return read_response(resp, body), resp.headers

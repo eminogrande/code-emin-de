@@ -20,7 +20,7 @@ DIRECT = {
 HUB = {
     "memory.note":"text", "memory.recall":"term", "memory.wake":"",
     "agents.create":"role pma or ewa, task, optional at Unix time. isolated Orb",
-    "agents.steer":"id task", "tasks.create":"operation reminder/github.issues/github.repos/gmail.search, args, at Unix seconds, interval seconds, runs, optional until",
+    "agents.steer":"id task", "tasks.create":"operation reminder or github.issues or github.repos or gmail.search, args, at Unix seconds, interval seconds, runs, optional until",
     "tasks.events":"after sequence", "tasks.list":"", "github.repos":"",
     "github.issues":"repo", "github.create_issue":"repo title body",
     "gmail.search":"query", "gmail.read":"id", "gmail.send":"to subject body",

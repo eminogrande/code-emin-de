@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12 · Pi fallback, reminders and WhatsApp
+
+- Added owner-only `/remind` and `/remind cancel` for up to 30 local WhatsApp follow-ups without inference or payment. Reused calendar intervals and the SQLite outbox. Documented usage and added offline coverage for restarts, duplicate messages, owner checks, limits and cancellation.
+
+- Auto now checks for new holds inside the reservation transaction and falls back to free inference on malformed challenges, receipts or completion envelopes. Unconfirmed payments remain held for review.
+- Fixed `reminder` discovery for configured hubs. WhatsApp ignores malformed messages before pinning an owner and continues processing after an oversized job number.
+- Added offline regressions for these cases, including simulated payment and hosted task requests without keys or external messages.
+
 ## 2026-12-12 · Startup and deployment checks
 
 - Fixed startup with partial settings, added local diagnostics and single-model detection, and made the installer verify that the service owns the queue. Free endpoint outages now identify the HTTP failure and the local alternative.
