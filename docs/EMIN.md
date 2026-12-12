@@ -156,3 +156,26 @@ Sources: [Mote](https://github.com/slavingia/mote/tree/3af92dc96004cf95d06b3fcc4
 - To enable automatic fallback on an existing Pi, set `"local_fallback": true` alongside `"cea_model": "auto"` and `"work_model": "auto"`. Keep the working LFM2.5-350M endpoint and model ID or set `local.model` to `local` for single-model discovery. Restart `emin.service`. A failed initial starter request for a short chat can queue a separate 32-token local draft. No tools, history or payment are offered to the local draft. Longer requests and work wait for manual review. Do not replay a paid action. The explicit `/local` command still allows 128 tokens.
 - Optional voice on 64-bit Raspberry Pi OS with build-essential, cmake, git, curl and ffmpeg installed. Run `sh scripts/pi-voice.sh`, test `python3 -m emin transcribe ./sample.ogg`, then set `"voice": true` and restart `emin-whatsapp.service`. Send text first from the intended owner to pin the chat. The bridge processes one voice note at a time (up to 60 seconds and 4 MiB), checks the media URL and SHA-256, then runs multilingual Whisper Tiny locally. The transcript goes back to the pinned chat. Forward it as text to request work. It cannot automatically run commands or spend money. Meta still processes WhatsApp messages. Audio is temporary and the outbox retains text. Voice is off by default.
 - Use a fresh state directory for Mac tests, e.g. `export EMIN_HOME="$HOME/.emin-test-mac"`. Never sync wallet files between devices. Before testing paid inference verify that the facilitator supports deployed Safe ERC-1271 signatures with Base USDC. An HTTP 402 alone proves only a quote.
+
+### Test the local model without executing tools
+
+```sh
+python3 scripts/local-check.py --text --verbose
+python3 scripts/local-check.py --verbose
+```
+
+The default is the loopback server on port 9931. Use `--url http://127.0.0.1:PORT/v1/chat/completions` for another port and `--model ID` if the server advertises multiple models. These tests use a temporary state folder, fixed synthetic prompts, greedy decoding and no wallet. Tool results are graded without execution. The command exits nonzero for missed cases. Inspect verbose answers. A correct fact with extra words can fail the exact format check.
+
+On an x86-64 CPU running llama.cpp b12977 with four threads, LiquidAI LFM2.5-350M Q4_K_M passed 3/8 exact text and 3/12 strict CEA checks. LFM2.5-1.2B-Instruct Q4_K_M passed 4/8 and 5/12. The smaller model attempted a stop on a negative instruction. Keep local fallback text-only. These small fixtures measure this prompt and tool contract. They do not establish Pi speed or general model quality.
+
+### Optional Liquid audio on the Pi
+
+Keep Whisper as the default. To compare [LFM3-Audio-2B](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF), install ffmpeg and use a separate local llama.cpp server with audio support. Keep the text model on its existing port. The Q4_K_M model plus matching Q4_K_M projector are about 1.27 GB on disk.
+
+```sh
+llama-server -m /path/to/LFM3-Audio-2B-Q4_K_M.gguf \
+  --mmproj /path/to/mmproj-LFM3-Audio-2B-Q4_K_M.gguf \
+  --host 127.0.0.1 --port 9932 -c 4096 -t 4 -np 1 --jinja
+```
+
+Set `"voice_url":"http://127.0.0.1:9932/v1/chat/completions"` in your config. Set `"voice_language"` to `"auto"`, `"de"` or `"en"` for either backend. Run `python3 -m emin transcribe ./sample.ogg` before enabling voice on WhatsApp. Remove voice_url to switch back to Whisper. The adapter accepts only a local endpoint, disables proxies and redirects, and forwards no credentials or tools. Neither model reliably transcribed a synthetic German control request in local testing. Check names, numbers and negations before forwarding text. Do not configure transcripts as executable commands.

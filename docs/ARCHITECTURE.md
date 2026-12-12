@@ -1,5 +1,7 @@
 # Architecture, Auto Router, Hooks & Unix Socket
 
+Voice uses the local Whisper CLI by default. A configured voice_url sends only normalized audio and a fixed transcription prompt to a loopback audio server. The audio path has no signing key, actions or remote fallback. The CEA rejects unexpected arguments on pause, resume and stop.
+
 The Pi keeps the owner inbox, revisions and spending key. A hosted scheduler can run during Pi downtime. Its task events are polled on demand. The CEA and workers use one payer address. Safe v2 pairing encrypts one domain-separated device key to an ephemeral Pi key. The device signs a proof for a specific authorization and verifies the remote signature before completing the 2-of-4 SafeMessage. Legacy 32-byte test files still operate as single-key accounts. No other credential domain is used for pairing.
 
 The first greeting has no tools. Subsequent CEA turns include up to four short recent messages, up to four active job summaries and on-demand memory. A free inference timeout can enqueue a tool-free local draft outside the CEA queue. WhatsApp voice notes have a separate durable SQLite queue. Their local transcripts never enter inference automatically.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 · Local evaluation
+
+- Added a no-execution CPU model check and optional loopback Liquid speech recognition. Added a regression for a malformed stop call seen in a local model test.
+
 ## 2026-12-12 · Small CEA, optional voice and Safe v2
 
 - Reduced CEA history and job context, moved personal recall to an explicit action, omitted tool schemas on first greetings and allowed more time for sponsored replies. Current status avoids old chat content.

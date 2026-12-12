@@ -1,6 +1,7 @@
 """Optional local voice notes. No API key goes to a subprocess or a model."""
 import base64
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -34,6 +35,22 @@ def download(key, media, metadata):
     return raw
 
 
+def liquid(url, wav, language='auto'):
+    prompt = {'auto':'Perform ASR.', 'de':'Perform ASR in German.', 'en':'Perform ASR in English.'}[language]
+    from .diagnostics import endpoint
+    audio = base64.b64encode(wav).decode()
+    body = {"model":"local","messages":[{"role":"system","content":prompt},
+            {"role":"user","content":[{"type":"input_audio","input_audio":{"format":"wav","data":audio}}]}],
+            "temperature":0,"stream":False,"max_tokens":512}
+    req = urllib.request.Request(endpoint(url), json.dumps(body).encode(), {"Content-Type":"application/json"})
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct)
+    with client.open(req, timeout=90) as r:
+        choice = json.loads(r.read(65536))["choices"][0]
+    if choice.get("finish_reason")!="stop" or choice["message"].get("tool_calls"):
+        raise ValueError("Incomplete transcript")
+    return choice["message"]["content"].strip()
+
+
 def transcribe(home, raw):
     model = home / "voice/ggml-tiny.bin"
     with tempfile.TemporaryDirectory() as folder:
@@ -45,16 +62,23 @@ def transcribe(home, raw):
             "-ar","16000","-ac","1","-c:a","pcm_s16le","note.wav")
         if (Path(folder)/"note.wav").stat().st_size > 60*32000 + 128:
             raise ValueError("Keep notes under one minute")
-        run(str(home/"voice/whisper-cli"),"-m",str(model),"-f","note.wav","-t","2",
-            "-l","auto","-nt","-otxt","-of","note")
-        text = (Path(folder)/"note.txt").read_text().strip()
+        cfg = json.loads((home/"config.json").read_text())
+        url = cfg.get("voice_url")
+        language = cfg.get("voice_language","auto")
+        if language not in ("en","de","auto"):
+            raise ValueError("Set voice_language to en, de or auto")
+        if url:
+            text = liquid(url,(Path(folder)/"note.wav").read_bytes(),language)
+        else:
+            run(str(home/"voice/whisper-cli"),"-m",str(model),"-f","note.wav","-t","2",
+                "-l",language,"-nt","-otxt","-of","note")
+            text = (Path(folder)/"note.txt").read_text().strip()
         if not text or len(text)>3500:
             raise ValueError("No short transcript")
         return text
 
 
 def worker(s, key, metadata):
-    import json
     while True:
         try:
             rows = s.rows("SELECT * FROM wa_voice WHERE owner=(SELECT owner FROM wa) ORDER BY rowid LIMIT 1")
@@ -66,7 +90,7 @@ def worker(s, key, metadata):
                 text = transcribe(s.home, download(key, json.loads(row["media"]), metadata))
                 reply = "Transcript (no actions taken)\n" + text
             except Exception:
-                reply = "Voice note unavailable. Check Whisper or send under 60 seconds."
+                reply = "Voice note unavailable. Check local audio setup or send under 60 seconds."
             with s.db(True) as db:
                 if db.execute("DELETE FROM wa_voice WHERE id=? AND owner=(SELECT owner FROM wa)",
                               (row["id"],)).rowcount:

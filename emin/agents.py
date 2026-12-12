@@ -230,6 +230,9 @@ class Agents:
             return f"Queued #{num} · {project} · {brief[:180]}"
 
         def control(number, action, change):
+            if (type(number) is not int or number<1 or action not in ("pause","resume","stop","steer")
+                    or not isinstance(change,str) or (action!="steer" and change!="")):
+                raise ValueError("Invalid control request. Use /status and an explicit command.")
             if number == job["id"]:
                 raise ValueError("Cannot steer this response")
             return f"#{number} · " + self.s.control(number, action, change, parent=job)

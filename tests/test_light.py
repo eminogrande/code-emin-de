@@ -88,3 +88,27 @@ class Light(unittest.TestCase):
             op.return_value.open.return_value.__enter__.return_value.read.return_value=raw
             self.assertEqual(voice.download("key",media,lambda *_:info),raw)
             self.assertRaises(ValueError,voice.download,"key",media,lambda *_:dict(info,sha256="0"*64))
+
+    def test_local_audio_stays_on_loopback(self):
+        with patch("urllib.request.build_opener") as op:
+            self.assertRaises(ValueError,voice.liquid,"https://example.com/chat",b"wav")
+            op.assert_not_called()
+            res=op.return_value.open.return_value.__enter__.return_value
+            res.read.return_value=json.dumps({"choices":[{"finish_reason":"stop",
+                "message":{"content":"Hallo"}}]}).encode()
+            url="http://127.0.0.1:9932/v1/chat/completions"
+            self.assertEqual(voice.liquid(url,b"wav"),"Hallo")
+            req=op.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url,url)
+            self.assertNotIn("Authorization",req.headers)
+            self.assertNotIn("tools",json.loads(req.data))
+            res.read.return_value=b'{"choices":[{"finish_reason":"length"}]}'
+            self.assertRaises(ValueError,voice.liquid,url,b"wav")
+
+    def test_malformed_stop_cannot_modify_job(self):
+        target=self.s.submit("travel","Research hotels")
+        reply={"tool_calls":[{"id":"call","function":{"name":"control",
+            "arguments":json.dumps(dict(number=target,action="stop",change="OK"))}}]}
+        with patch.object(self.a,"model",return_value=reply):
+            self.a.run(self.chat())
+        self.assertEqual(self.s.rows("SELECT state FROM jobs WHERE id=?",target)[0]["state"],"queued")
