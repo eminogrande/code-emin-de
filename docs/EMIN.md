@@ -50,10 +50,28 @@ The setup script writes and enables the user service, and prepares a separate, d
 
 - `/work inbox <brief>` delegates directly. Replace inbox with a stable slug such as `tool-402` to carry the last three project reports forward.
 - `/status`, `/status 2`, `/steer 2 Saturday only`, `/pause 2`, `/resume 2` and `/stop 2` bypass inference.
-- Plain text goes to the CEA. It can answer, remember, perform one configured read-only HTTP lookup or hand off. The acknowledgement means the message reached SQLite. A PMA response is a report, not proof that an external action settled.
+- Plain text goes to the CEA. It can answer, remember, perform one configured read-only HTTP lookup or hand off. The CLI acknowledgement records receipt in SQLite. WhatsApp skips routine acknowledgements. A PMA response is a report, not proof that an external action settled.
 - Steering creates a revision. The old job loses access at the next action boundary. A new run starts from the revised brief. Manual pause persists. Stop cannot retract an already submitted action. Check receipts before resuming interrupted work. Model history resets for a new attempt. Previously performed external actions are not automatically undone or deduplicated by the provider.
 - Jobs have up to 36 HTTP attempts across revisions and a ten-minute deadline from first start (75 seconds for chat). A repeated identical call within a turn loop pauses work. If the deadline expires, review results and create a fresh assignment. Hard timeouts on external calls depend on the transport.
 - The CLI follows events while open. `events <last-id>` reads the next 100 events as JSON. Inspect artifacts in `~/.emin/work/<project>/<job>/`. Workers can create and read flat files here. Shell access, repository changes and deploys require separate tools.
+
+## Conversation checks
+
+Run from the checkout using the service interpreter.
+
+```sh
+python3 -m unittest discover -s tests
+python3 scripts/check-services.py
+python3 scripts/check-handoff.py --live
+```
+
+The last command spends sponsor quota. It simulates duplicate WhatsApp input and captures outgoing messages locally. It uses an empty temporary home, one worker and free Auto. It checks actual file bytes, the report, destination, number of jobs and absence of charges. It never contacts WhatsApp, loads your wallet or uses installed tools. A 503 means the sponsored path needs investigation. Stop and check the router before repeating. For release evidence, require three clean runs spaced at least a minute apart. Test real phone delivery separately.
+
+For local comparison run `python3 scripts/local-check.py --verbose` against the loopback test server. Score ordinary questions and negations as well as explicit actions. An unintended action blocks promotion even if the other scores look good. Automatic fallback is text only. An offline draft cannot establish a booking or payment.
+
+WhatsApp sends up to four bubbles per model report, with excess lines in the last one. The sender keeps its existing pacing. Use `/status` for task numbers. Read `python3 -m emin events 0` locally for diagnostics. Existing homes keep their personal SOUL.md. The common chat style still applies on upgrade.
+
+Auto allows 25 seconds per CEA network operation, with up to 15 seconds for the balance read. These are socket timeouts within a job with a 75-second deadline. A slow request can still time out. Check charges after uncertain results. Paid Auto requests one action at a time from the CEA and workers. A project manager can assign up to three.
 
 ## WhatsApp personal agent
 
@@ -64,7 +82,7 @@ python3 -m emin whatsapp-key
 systemctl --user enable --now emin-whatsapp.service
 ```
 
-Send a new message to the agent after starting the bridge. The first valid sender is pinned. New traffic only. Long polling needs no inbound port. Text, commands, acknowledgements and job reports for WhatsApp-originated work are supported. Messages are deduplicated by ID. A lost send response is recorded as unknown and never automatically resent. Stop any other poller first. Restart this service after rotating its key. No WhatsApp token is required for the CLI or tests.
+Send a new message to the agent after starting the bridge. The first valid sender is pinned. New traffic only. Long polling needs no inbound port. Text, commands and job reports for WhatsApp-originated work are supported. Messages are deduplicated by ID. A lost send response is recorded as unknown and never automatically resent. Stop any other poller first. Restart this service after rotating its key. No WhatsApp token is required for the CLI or tests.
 
 For a recurring follow-up, send `/remind 1h 3 Call Sam` in the pinned WhatsApp chat. The first reminder arrives after one hour, then twice more at hourly intervals. Use 1–99 followed by `m`, `h` or `d` (minutes, hours or 24-hour days), 1–30 total sends and up to 1,000 characters of plain text. Only this command opts in. The reply includes the exact stop command, e.g. `/remind cancel 1`. Cancellation stops queued and future reminders, not a send already in progress.
 

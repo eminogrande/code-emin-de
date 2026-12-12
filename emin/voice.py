@@ -93,12 +93,12 @@ def worker(s, key, metadata):
             try:
                 raw = download(key, json.loads(row["media"]), metadata)
             except Exception:
-                reply = "Voice note download failed. Please resend it."
+                reply = "I couldn’t open your voice note. Could you resend it?"
             else:
                 try:
-                    reply = "Transcript (no actions taken)\n" + transcribe(s.home, raw)
+                    reply = "Here’s what I heard. I haven’t acted on it.\n" + transcribe(s.home, raw)
                 except Exception:
-                    reply = "Voice note decoding failed. Please send a new recording."
+                    reply = "I couldn’t make that out. Could you send a shorter recording?"
                 finally:
                     del raw
             with s.db(True) as db:

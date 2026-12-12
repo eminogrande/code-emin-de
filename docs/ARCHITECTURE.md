@@ -6,6 +6,8 @@ The Pi keeps the owner inbox, revisions and spending key. A hosted scheduler can
 
 The first greeting has no tools. Subsequent CEA turns include up to four short recent messages, up to four active job summaries and on-demand memory. A free inference timeout can enqueue a tool-free local draft outside the CEA queue. WhatsApp voice notes have a separate durable SQLite queue. Their local transcripts never enter inference automatically.
 
+The bridge turns job events into conversational replies without another inference call. It writes a group of up to four bubbles in one SQLite transaction, tying its first row to the unique event. A silent row consumes the local handoff notice so only the actual offline draft reaches chat. Explicit commands, owner attention and reminder delivery bypass the model. Each send still has independent delivery status. An uncertain delivery is never automatically repeated.
+
 ## Python preview · separate entry point
 
 The client and service load partial settings over packaged defaults. The service validates its configuration before recovering interrupted jobs. A nonblocking check of the runner lock distinguishes a stopped worker from a queue with a running owner. Model discovery for explicit local questions is restricted to the configured loopback server.

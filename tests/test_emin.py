@@ -56,6 +56,36 @@ class Jobs(Base):
         self.assertEqual(j["deadline"], new["deadline"])
         self.assertFalse(self.s.rows("select * from events where kind='done'"))
 
+    def test_expired_resume_never_requeues(self):
+        j = self.job()
+        self.s.control(j["id"], "pause")
+        with patch("emin.store.time.time", return_value=j["deadline"] + 1):
+            with self.assertRaisesRegex(ValueError, "fresh assignment"):
+                runtime.command(self.s, f"/resume {j['id']}")
+            self.assertIsNone(self.s.claim("work"))
+        self.assertEqual(runtime.status(self.s, j["id"])[0]["state"], "paused")
+
+    def test_slow_balance_check(self):
+        with patch("urllib.request.build_opener") as opener:
+            def rpc(request, timeout):
+                if timeout < 7:
+                    raise TimeoutError("slow RPC")
+                response = opener.return_value.open.return_value
+                response.__enter__.return_value.read.return_value = json.dumps({"result": "0x" + "0"*63+"1"}).encode()
+                return response
+            opener.return_value.open.side_effect = rpc
+            self.assertEqual(pay.balance("0x" + "ab"*20), 1)
+            self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_paid_cea_allows_slow_completion(self):
+        def post(store, job, role, spec, data, timeout):
+            if timeout < 15:
+                raise TimeoutError("slow completion")
+            return {"choices":[{"message":{"content":"42"}, "finish_reason":"stop"}]}, {}
+        with patch.object(pay,"post", side_effect=post) as send:
+            self.assertEqual(self.a.infer(self.job(),"cea",[],[],"auto")["content"],"42")
+            self.assertEqual(send.call_count, 1)
+
     def test_manual_pause(self):
         j = self.job()
         for op in ("pause", "steer"):
@@ -368,8 +398,8 @@ class Channel(Base):
         sends = []
         for _ in range(3):
             whatsapp.deliver(self.s, sends.append)
-        self.assertEqual(len(sends), 2)
-        self.assertEqual(sends[1]["to"], "user:one")
+        self.assertEqual([m["text"]["body"] for m in sends], ["Hello"])
+        self.assertEqual(sends[0]["to"], "user:one")
         self.assertEqual(self.s.rows("select cursor from wa")[0]["cursor"], 123)
 
     def test_only_valid_owner_text_can_pin_and_steer(self):

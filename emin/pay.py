@@ -49,7 +49,7 @@ def balance(address):
     body = {"jsonrpc":"2.0", "id":1, "method":"eth_call", "params":[call,"latest"]}
     req = urllib.request.Request("https://base-rpc.publicnode.com", json.dumps(body).encode(),
                                  {"Content-Type":"application/json"})
-    with urllib.request.build_opener(Direct).open(req, timeout=2) as response:
+    with urllib.request.build_opener(Direct).open(req, timeout=15) as response:
         result = json.loads(response.read(4096))
     value = result.get("result") if isinstance(result,dict) else None
     if not isinstance(value,str) or not re.fullmatch("0x[0-9a-fA-F]{64}",value):
