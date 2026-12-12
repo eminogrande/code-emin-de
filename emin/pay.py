@@ -39,6 +39,20 @@ def wallet(home, agent, create=False):
     return Account.from_key(file.read_bytes())
 
 
+def balance(address):
+    """Read Base USDC in atomic units. Never send a signing key to the RPC."""
+    call = {"to": USDC, "data": "0x70a08231" + address[2:].lower().zfill(64)}
+    body = {"jsonrpc":"2.0", "id":1, "method":"eth_call", "params":[call,"latest"]}
+    req = urllib.request.Request("https://base-rpc.publicnode.com", json.dumps(body).encode(),
+                                 {"Content-Type":"application/json"})
+    with urllib.request.build_opener(Direct).open(req, timeout=2) as response:
+        result = json.loads(response.read(4096))
+    value = result.get("result") if isinstance(result,dict) else None
+    if not isinstance(value,str) or not re.fullmatch("0x[0-9a-fA-F]{64}",value):
+        raise ValueError("Balance unavailable")
+    return int(value,16)
+
+
 def quote(challenge, url):
     target = challenge["resource"]["url"]
     u = urllib.parse.urlsplit(url)
@@ -136,6 +150,8 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
             h["X-PR-Salt"] = salt = secrets.token_hex(16)
             nonce = "0x" + hashlib.sha256(b"pr-v1\n" + url.encode() + b"\n" + data + b"\n" + salt.encode()).hexdigest()
         account = wallet(store.home, "cea")
+        if spec.get("check_balance") and balance(account.address) < int(q["amount"]):
+            raise ValueError("Insufficient Base USDC for Auto")
         key = secrets.token_hex(16)
         scope = "cea"
         store.reserve(job, agent, scope, key, int(q["amount"]), q["payTo"])

@@ -9,7 +9,7 @@ The [new runtime](EMIN.md) keeps the owner inbox independent of background infer
 ```mermaid
 flowchart TD
     User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]
-    Store <--> CEA["CEA · Auto or local"]
+    Store <--> CEA["CEA · free or paid Auto"]
     CEA --> PMA["PMA · optional project"]
     PMA --> EWA["EWA · fresh assignment"]
     EWA --> Store
@@ -19,6 +19,8 @@ flowchart TD
     CEA --> Pay
     Pay --> Services["Configured inference and tools"]
 ```
+
+The default Auto profile calls the anonymous starter route while unpaired or when a payment is unresolved. For a paired wallet, the agent requests a quote and checks Base USDC against that exact amount before signing. If the balance is insufficient or the RPC fails, only inference falls back to free chat. An ambiguous signed request stays held for reconciliation. No tool is replayed. The starter transport ignores credentials and payment configuration.
 
 One-offs use the inbox. Named projects add continuity without another process. Managers fan out to bounded workers, review their results and return a report. Reports go directly to the owner's channel. The CEA can read recent job state. Each actor has a stable name for attribution. All paid calls draw from the same dedicated wallet. A separate Python loop lets this design control revision changes and payment replay without maintaining a patch to Mote's full agent loop.
 

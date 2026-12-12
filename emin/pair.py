@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import os
+import re
 from getpass import getpass
 
 
@@ -32,15 +33,25 @@ def unlock(private, reply):
     return key
 
 
-def pair(home):
+def registration(name=""):
+    url = "https://wallet.paymentrequired.com/register"
+    name = name.strip().lower()
+    if not name:
+        return url
+    if not re.fullmatch("[a-z][a-z0-9-]{1,29}[a-z0-9]",name) or "--" in name:
+        raise ValueError("Use 3–31 letters, digits or internal hyphens. Start with a letter.")
+    return url + "?name=" + name
+
+
+def pair(home, name=""):
     root = home / "wallets"
     root.mkdir(exist_ok=True,mode=0o700)
     path = root / "cea"
     if path.exists():
         raise ValueError("Existing wallet. Choose a fresh EMIN_HOME to pair another.")
     private, code = ephemeral()
-    print("Open https://wallet.paymentrequired.com/passkey → Connect my own Pi")
-    print("Paste this device code there, then Open wallet.",code,sep="\n")
+    print("Open", registration(name), "→ Connect my own Pi")
+    print("Paste this device code there, then choose Give this Pi spending access.",code,sep="\n")
     reply = getpass("Encrypted response: ").strip()
     key = unlock(private,reply)
     with open(path,"xb",opener=lambda p,f:os.open(p,f,0o600)) as out:

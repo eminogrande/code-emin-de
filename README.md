@@ -1,12 +1,12 @@
 # agent-emin-de
 
-Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent-checks.yml). All roles prefer Auto with a shared spending key and fall back to the local model. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
+Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent-checks.yml). All roles start with free hosted Auto chat. Use `/wallet atlas` for a registration link. Pair a funded wallet on the Pi to unlock paid Auto. The CEA has its own queue. Use /steer and /status during work. Optional memory and tool discovery are configured in [the Pi guide](docs/EMIN.md). Passkey pairing needs a deployed PaymentRequired wallet page. A checkout does not deploy a server.
 
 ## Agent Emin for Raspberry Pi 5 · Python preview
 
 [Setup, commands, WhatsApp and payments](docs/EMIN.md) · [Runtime design](docs/ARCHITECTURE.md)
 
-Start with `python3 -m emin init`, then run `python3 -m emin serve` and `python3 -m emin chat` in separate terminals. The Python path has no Node, Hermes or pi-durable dependency. It uses selected Mote functions, a local model endpoint, SQLite and OptMem. One optional CEA signing wallet funds every role without per-call prompts. The WhatsApp personal agent bridge is opt-in. Use a fresh local key only.
+Start with `python3 -m emin init`, then run `python3 -m emin serve` and `python3 -m emin chat` in separate terminals. The Python path has no Node, Hermes or pi-durable dependency. It uses selected Mote functions, hosted inference, SQLite and OptMem. One optional CEA signing wallet funds every role without per-call prompts. The WhatsApp personal agent bridge is opt-in. Free chat requires the sponsor endpoint to be enabled.
 
 The old daemon remains available independently during the transition. No existing deployment or data is migrated by checkout.
 

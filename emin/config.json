@@ -1,13 +1,4 @@
 {
-  "local": {
-    "url": "http://127.0.0.1:9931/v1/chat/completions",
-    "model": "Nanbeige4.3-3B-Q6_K",
-    "request": {
-      "chat_template_kwargs": {
-        "enable_thinking": false
-      }
-    }
-  },
   "auto": {
     "url": "https://auto.paymentrequired.com/v1/chat/completions",
     "model": "auto",
@@ -26,5 +17,9 @@
   "paymentrequired": true,
   "circle": true,
   "hub": "",
-  "delegate": true
+  "delegate": true,
+  "free": {
+    "url": "https://auto.paymentrequired.com/v1/free/chat/completions",
+    "model": "free"
+  }
 }

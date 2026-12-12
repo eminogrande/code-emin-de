@@ -46,7 +46,7 @@ def main():
         s.settle(args[0], None if args[1] == "void" else args[1])
     elif cmd == "pair":
         from .pair import pair
-        pair(s.home)
+        pair(s.home, " ".join(args))
     elif cmd == "tool":
         from .catalog import Catalog
         from . import pay
@@ -70,7 +70,12 @@ def main():
             s.finish(job,"Tool failed. Inspect charges.","paused")
             raise
     elif cmd == "wallet":
-        print("Shared CEA · Base USDC ·", wallet(s.home, "cea", True).address)
+        from .pair import registration
+        if (s.home / "wallets" / "cea").exists():
+            print("Shared CEA · Base USDC ·", wallet(s.home, "cea").address)
+        else:
+            print(registration(" ".join(args)))
+            print("Pair from your own terminal with python3 -m emin pair", *args)
     elif cmd == "whatsapp-key":
         from .whatsapp import save_key
         save_key(s, getpass.getpass("New WhatsApp agent key (hidden): ").strip())

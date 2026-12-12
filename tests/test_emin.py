@@ -165,10 +165,49 @@ class LocalServer(Base):
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, args=(.02,), daemon=True).start()
         self.url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
-        self.a.cfg["local"]["url"] = self.url
+        self.a.cfg["free"]["url"] = self.url
 
 
 class HTTP(LocalServer):
+    @unittest.skipUnless(importlib.util.find_spec("eth_account"), "optional signer")
+    def test_free_then_funded_then_uncertain(self):
+        self.a.cfg["auto"]["url"] = self.url
+        job = self.job()
+        def ask():
+            return self.a.model(job,"cea",[{"role":"user","content":"hi"}],[])["content"]
+        def enc(value):
+            return base64.b64encode(json.dumps(value).encode()).decode()
+        q = dict(scheme="exact", network=pay.NETWORK, asset=pay.USDC, amount="123",
+                 payTo="0x"+"ab"*20, maxTimeoutSeconds=60)
+        challenge = dict(x402Version=2, accepts=[q], resource={"url": self.url})
+        def respond(body,h):
+            headers = {}
+            if body["model"]=="auto":
+                if not h.get("Payment-Signature"):
+                    return 402, {}, {"Payment-Required":enc(challenge)}
+                if fail:
+                    return 502, {}, {}
+                headers["Payment-Response"] = enc(dict(success=True,network=pay.NETWORK,
+                    transaction="0x"+"ab"*32,payer=account.address))
+            else:
+                self.assertNotIn("Payment-Signature",h)
+            return 200, {"choices":[{"message":{"content":body["model"]},"finish_reason":"stop"}]}, headers
+        self.respond = respond
+        fail = False
+        self.assertEqual(ask(),"free")
+        account = pay.wallet(self.s.home,"cea",True)
+        with patch.object(pay,"balance",side_effect=[0,122,123,1000]) as balance:
+            self.assertEqual(ask(),"free")
+            self.assertEqual(ask(),"free")
+            self.assertFalse(self.s.rows("select id from charges"))
+            self.assertEqual(ask(),"auto")
+            fail = True
+            self.assertEqual(ask(),"free")
+            self.assertEqual(ask(),"free")
+            self.assertEqual(balance.call_count,4)
+        self.assertEqual(sum("Payment-Signature" in h for _,h in self.requests),2)
+        self.assertEqual(self.s.rows("select state from charges order by rowid"),[{"state":"paid"},{"state":"held"}])
+
     def test_end_to_end(self):
         replies = iter([call("dispatch", project="docs", brief="build"),
                         call("assign", worker="builder", task="write a summary"),
@@ -265,7 +304,7 @@ class LiveProcess(LocalServer):
         import sys
         config = self.s.home / "config.json"
         cfg = json.loads(config.read_text())
-        cfg["local"]["url"] = self.url
+        cfg["free"]["url"] = self.url
         config.write_text(json.dumps(cfg))
         self.respond = lambda b, h: (200, {"choices": [
             {"message": {"content": "I'm here"}, "finish_reason": "stop"}]}, {})

@@ -28,6 +28,11 @@ def setup(path):
 def command(s, text, origin=None, tx=None):
     """Commands bypass inference. Natural language always enters the CEA inbox."""
     name, _, rest = text.strip().partition(" ")
+    if name == "/wallet":
+        from .pair import registration
+        if (s.home / "wallets" / "cea").exists():
+            return {"wallet":"Already paired. Check the address with python3 -m emin wallet on your Pi."}
+        return {"register":registration(rest), "next":"Run python3 -m emin pair on your Pi. Never share device codes in chat."}
     if name == "/status":
         return status(s, int(rest) if rest else None)
     if name in ("/steer", "/pause", "/stop", "/resume"):
@@ -37,7 +42,7 @@ def command(s, text, origin=None, tx=None):
         project, _, goal = rest.partition(" ")
         job = s.submit(project, goal, origin=origin, tx=tx)
     elif name.startswith("/"):
-        raise ValueError("Commands: /status [id], /work project goal, /steer id change, /pause id, /resume id, /stop id")
+        raise ValueError("Commands: /wallet [name], /status [id], /work project goal, /steer id change, /pause id, /resume id, /stop id")
     else:
         job = s.submit("inbox", text, "chat", origin, tx=tx)
     return {"job": job, "state": "received"}

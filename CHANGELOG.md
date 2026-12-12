@@ -2,6 +2,7 @@
 
 ## 2026-12-12 · One owner and short turns
 
+- Changed the Python default to sponsored Auto chat, added name-first passkey links and enabled paid inference when the shared wallet covers the quote. A held payment suspends paid inference until reconciliation.
 - Added router-first inference, optional shared hosted memory, bounded tool discovery, direct charged CLI calls and encrypted passkey wallet pairing. Added a Linux CI workflow and regression coverage for live steering while a worker is blocked.
 
 All notable changes to `agent-emin-de` are recorded here in reverse chronological order.

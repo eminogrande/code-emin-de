@@ -27,9 +27,22 @@ class Modular(unittest.TestCase):
         (f/"cea").touch()
         self.s.submit("test","hi","chat")
         job = self.s.claim("chat")
-        with patch.object(self.a,"infer",side_effect=[TimeoutError(),{"content":"local"}]) as fake:
-            self.assertEqual(self.a.model(job,"cea",[],[])["content"],"local")
-            self.assertEqual([c.args[-1] for c in fake.call_args_list],["auto","local"])
+        with patch.object(self.a,"infer",side_effect=[TimeoutError(),{"content":"free"}]) as fake:
+            self.assertEqual(self.a.model(job,"cea",[],[])["content"],"free")
+            self.assertEqual([c.args[-1] for c in fake.call_args_list],["auto","free"])
+
+    def test_wallet_link_never_creates_a_key(self):
+        self.assertEqual(runtime.command(self.s,"/wallet Atlas")["register"],
+                         "https://wallet.paymentrequired.com/register?name=atlas")
+        with self.assertRaises(ValueError):
+            runtime.command(self.s,"/wallet atlas&pair=bad")
+        self.assertFalse((self.s.home/"wallets"/"cea").exists())
+
+    def test_free_never_pays(self):
+        self.a.cfg["free"].update(x402=True,key_env="EXAMPLE")
+        with patch("emin.pay.post",return_value=({"choices":[{"message":{"content":"hi"},"finish_reason":"stop"}]},{})) as post:
+            self.a.model({},"cea",[],[])
+            self.assertEqual(post.call_args.args[3],{"model":"free","url":"https://auto.paymentrequired.com/v1/free/chat/completions"})
 
     def test_empty_cea(self):
         self.a.mem="off"
