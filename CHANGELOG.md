@@ -7,6 +7,11 @@ Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` i
 
 ## Unreleased
 
+### 2026-12-12 · Python preview
+
+- Added a separate lightweight CEA/PMA/EWA runtime, SQLite queue and steering, OptMem scopes, calendar, skill lookup and a pinned Mote refresh script with MIT attribution.
+- Added optional x402 v2 Base USDC signing from one shared CEA key, MCP over HTTP, a private WhatsApp text bridge, Linux user services and offline tests. Existing Node runtime and deployment remain intact.
+
 ### Documentation (2026-12-12 agent-emin-de branding)
 
 - **Canonical slug (`README.md`, `docs/ARCHITECTURE.md`, `docs/target-tree.mmd`, `docs/target-tree.svg`):** renamed the product from Emin Swarm to **agent-emin-de** and made `agent-emin-de` the canonical repository and MCP registration name. `agent.emin.de` remains the primary domain and `code.emin.de` a legacy alias; the documented default VPS path is `/opt/agent-emin-de`. `swarm_*` tool names, upstream `@earendil-works/pi-durable` package names, and historical receipts are unchanged.

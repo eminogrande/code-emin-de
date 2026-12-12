@@ -1,0 +1,77 @@
+"""Single owner process. Independent queues for conversation and work."""
+import fcntl
+import json
+import os
+import shutil
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from .agents import Agents, ROOT, status
+from .store import Store
+
+
+def setup(path):
+    os.umask(0o077)
+    s = Store(path)
+    for name in ("config.json", "SOUL.md"):
+        if not (s.home / name).exists():
+            shutil.copyfile(ROOT / name, s.home / name)
+    (s.home / "skills").mkdir(exist_ok=True)
+    for item in (ROOT / "skills").glob("*/SKILL.md"):
+        dest = s.home / "skills" / item.parent.name
+        dest.mkdir(exist_ok=True)
+        if not (dest / item.name).exists():
+            shutil.copyfile(item, dest / item.name)
+    return s
+
+
+def command(s, text, origin=None, tx=None):
+    """Commands bypass inference. Natural language always enters the CEA inbox."""
+    name, _, rest = text.strip().partition(" ")
+    if name == "/status":
+        return status(s, int(rest) if rest else None)
+    if name in ("/steer", "/pause", "/stop", "/resume"):
+        num, _, change = rest.partition(" ")
+        return {"job": int(num), "state": s.control(int(num), name[1:], change, tx=tx)}
+    if name == "/work":
+        project, _, goal = rest.partition(" ")
+        job = s.submit(project, goal, origin=origin, tx=tx)
+    elif name.startswith("/"):
+        raise ValueError("Commands: /status [id], /work project goal, /steer id change, /pause id, /resume id, /stop id")
+    else:
+        job = s.submit("inbox", text, "chat", origin, tx=tx)
+    return {"job": job, "state": "received"}
+
+
+def events(s, after):
+    return s.rows("SELECT * FROM events WHERE id>? ORDER BY id LIMIT 100", after)
+
+
+def serve(s, stop):
+    with (s.home / "runner.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        s.recover()
+        a = Agents(s)
+        last = 0
+        with a.pool, ThreadPoolExecutor(max_workers=3) as runner:
+            active = {}
+            while not stop.is_set():
+                now = time.monotonic()
+                if not last or now - last > 5:
+                    s.tick()
+                    s.heartbeat(time.time())
+                    last = now
+                for key, fut in list(active.items()):
+                    if fut.done():
+                        fut.result()
+                        del active[key]
+                if "@" not in active:
+                    chat = s.claim("chat", 75)
+                    if chat:
+                        active["@"] = runner.submit(a.run, chat)
+                busy = [x for x in active if x != "@"]
+                if len(busy) < 2:
+                    job = s.claim("work", busy=busy)
+                    if job:
+                        active[job["project"]] = runner.submit(a.run, job)
+                stop.wait(.2)

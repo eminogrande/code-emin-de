@@ -1,5 +1,27 @@
 # Architecture, Auto Router, Hooks & Unix Socket
 
+## Python preview · separate entry point
+
+The [new runtime](EMIN.md) keeps the owner inbox independent of background inference. A single process holds the scheduler lock. SQLite stores accepted messages, job revisions, deadlines, payment reservations and progress. The terminal and WhatsApp poller are separate clients. Neither waits for a worker. The owner can control a job during a model outage.
+
+```mermaid
+flowchart TD
+    User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]
+    Store <--> CEA["CEA · local conversation"]
+    CEA --> PMA["PMA · optional project"]
+    PMA --> EWA["EWA · fresh assignment"]
+    EWA --> Store
+    PMA --> Store
+    PMA --> Pay["CEA wallet · x402"]
+    EWA --> Pay
+    CEA --> Pay
+    Pay --> Services["Configured inference and tools"]
+```
+
+One-offs use the inbox. Named projects add continuity without another process. Managers fan out to bounded workers, review their results and return a report. Reports go directly to the owner's channel. The CEA can read recent job state. Each actor has a stable name for attribution. All paid calls draw from the same dedicated wallet. A separate Python loop lets this design control revision changes and payment replay without maintaining a patch to Mote's full agent loop.
+
+The numbered sections below cover the original Node implementation only.
+
 **How to read this.** Sections 0–5 describe behavior verifiable in this repository's code and tests. Sections 6–7 record deployment and benchmark history that was not re-verified in the current session; treat them as provenance, not current proof. [`README.md`](../README.md) is the short current-truth summary.
 
 ## 0. Target Operating Model

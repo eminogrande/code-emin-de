@@ -1,0 +1,128 @@
+# Agent Emin on Raspberry Pi 5
+
+A personal Python runtime for a single owner. Start with an inbox. Name a project when a repository, a recurring job or a set of decisions needs continuity. A PMA can assign workers without asking. Each worker keeps a stable name, starts a clean conversation and shares the CEA wallet. No per-payment approval.
+
+## Start locally
+
+Use Python 3.10+ on Linux with SQLite and a running OpenAI-compatible llama.cpp server. From this checkout, in separate terminals:
+
+```sh
+python3 -m emin init
+python3 -m emin serve
+```
+
+```sh
+python3 -m emin chat
+```
+
+The default model URL is `http://127.0.0.1:9931/v1/chat/completions`. Set the actual URL and model ID in `~/.emin/config.json` and restart the service. An example for a local GGUF you already have:
+
+```sh
+llama-server -m "$HOME/models/nanbeige/Nanbeige4.3-3B-Q6_K.gguf" \
+  --alias Nanbeige4.3-3B-Q6_K --host 127.0.0.1 --port 9931 \
+  -t 4 -c 8192 --jinja --chat-template-kwargs '{"enable_thinking":false}'
+```
+
+This is a starting configuration, not a Pi benchmark. A single inference slot can queue a new conversation behind a long generation. Use a separate worker endpoint to isolate inference. Local commands and the inbox remain available while a model is busy.
+
+## Always on
+
+```sh
+sh scripts/pi-setup.sh
+systemctl --user status emin.service
+python3 -m emin send '/work inbox Compare these two supplied offers'
+python3 -m emin status
+python3 -m emin events 0
+```
+
+The setup script writes and enables the user service, and prepares a separate, disabled WhatsApp service. Run as the login user from a permanent checkout. If your user manager shuts down on logout, enable lingering with `loginctl enable-linger "$USER"`. Manage llama.cpp separately. Use `--render-only` to inspect units without starting them. Uninstall with `systemctl --user disable --now emin-whatsapp.service emin.service`. State stays on disk.
+
+## Steer in the same chat
+
+- `/work inbox <brief>` delegates directly. Replace inbox with a stable slug such as `tool-402` to carry the last three project reports forward.
+- `/status`, `/status 2`, `/steer 2 Saturday only`, `/pause 2`, `/resume 2` and `/stop 2` bypass inference.
+- Plain text goes to the CEA. It can answer, remember, perform one configured read-only HTTP lookup or hand off. The acknowledgement means the message reached SQLite. A PMA response is a report, not proof that an external action settled.
+- Steering creates a revision. The old job loses access at the next action boundary. A new run starts from the revised brief. Manual pause persists. Stop cannot retract an already submitted action. Check receipts before resuming interrupted work. Model history resets for a new attempt. Previously performed external actions are not automatically undone or deduplicated by the provider.
+- Jobs have up to 36 HTTP attempts across revisions and a ten-minute deadline from first start (75 seconds for chat). A repeated identical call within a turn loop pauses work. If the deadline expires, review results and create a fresh assignment. Hard timeouts on external calls depend on the transport.
+- The CLI follows events while open. `events <last-id>` reads the next 100 events as JSON. Inspect artifacts in `~/.emin/work/<project>/<job>/`. Workers can create and read flat files here. Shell access, repository changes and deploys require separate tools.
+
+## WhatsApp personal agent
+
+Use the [official third-party agent flow](https://faq.whatsapp.com/cxt/?entrypointid=3p-agent-learn-more). If a key was ever pasted into a chat, generate a new one in **agent chat → Chat info → API key**. Enter it only in the hidden local prompt.
+
+```sh
+python3 -m emin whatsapp-key
+systemctl --user enable --now emin-whatsapp.service
+```
+
+Send a new message to the agent after starting the bridge. The first valid sender is pinned. New traffic only. Long polling needs no inbound port. Text, commands, acknowledgements and job reports for WhatsApp-originated work are supported. Messages are deduplicated by ID. A lost send response is recorded as unknown and never automatically resent. Stop any other poller first. Restart this service after rotating its key. No WhatsApp token is required for the CLI or tests.
+
+The key is a local mode-0600 file. This is an owner-only installation. Do not expose the state directory or run untrusted processes as the same OS user. Meta processes these agent chats. Keep passwords and signing keys out of messages.
+
+## One shared CEA wallet
+
+The default core and the WhatsApp bridge use the Python standard library only. For local signing, install the optional cryptographic dependency in a virtual environment. The command below creates a dedicated local hot wallet and prints only its public Base address. It never imports your personal wallet.
+
+```sh
+python3 -m venv "$HOME/.emin/signer"
+"$HOME/.emin/signer/bin/python" -m pip install 'eth-account==0.13.7'
+"$HOME/.emin/signer/bin/python" -m emin wallet
+PYTHON="$HOME/.emin/signer/bin/python" sh scripts/pi-setup.sh
+```
+
+Only fund this dedicated address with the Base USDC budget you are willing to spend. Back up the key outside Git before funding. Anyone controlling this account or its connectors could spend the balance. There is no interactive confirmation or separate worker balance. The wallet is local, not the hosted passkey wallet. No automatic top-ups. The supported path is a service responding with an HTTP 402 v2 exact Base USDC EIP-3009 challenge. This does not initiate arbitrary bank or Bitcoin transfers.
+
+Set `work_model` to `auto` to route PMA and EWA calls to the configured auto endpoint. Leave the CEA on local inference. The client expects an exact resource URL, an OpenAI-compatible response and a successful payment receipt. Verify the server contract before funding. A bearer-only endpoint needs a separate credential supplied via the configured `key_env`. A JSON-RPC application-level quote alone does not constitute an HTTP 402 challenge.
+
+Reservations precede signing. The funds on the shared address are the spending boundary. This release does not query on-chain balance or verify finality. The ledger records server receipts. Inspect `python3 -m emin charges`. In case of uncertainty, verify with the provider and on-chain history first. Use `python3 -m emin settle <reservation-id> <verified-tx-hash>` or `void` only after establishing that it did not settle. Never approve a second payment merely because the first response was lost.
+
+## Capabilities
+
+Configure endpoints under `tools` in the private config. A tool performs an action. A skill explains how to use a capability. Add a Markdown guide under `skills/<slug>/SKILL.md`. Only matching excerpts are loaded. Example configuration fragment, replace the example hosts before use:
+
+```json
+{
+  "tools": {
+    "availability": {"type":"http","url":"https://example.org/check","roles":["cea","ewa"],"read_only":true},
+    "travel": {"url":"https://example.org/mcp","roles":["ewa"],"x402":true}
+  }
+}
+```
+
+HTTP tools accept a JSON POST. The CEA quick lookup requires a dedicated read-only operation. Workers can list and call HTTP MCP tools. Grant only servers whose entire surface is appropriate to that role. Streaming event responses are bounded. Neither arbitrary shell nor model-supplied URLs are enabled. MCP stdio, private browser profiles and a vault-specific client are not bundled.
+
+OptMem uses the existing `src/memo`. Examples:
+
+```sh
+python3 -m emin note personal 'Prefer short answers'
+python3 -m emin note pma-tool-402 'Use the staging endpoint for smoke tests'
+python3 -m emin note ewa-research 'Check original sources first'
+python3 -m emin recall personal short
+```
+
+The CEA can record lasting preferences. Curate project and worker notes explicitly. OptMem summary merges are manual via `MEMORY_DIR="$HOME/.emin/memory/personal" python3 src/memo nap`. Never put secrets into memory.
+
+Create `~/.emin/calendar/watch.md` with the following content. Times use the service's local zone. Missed occurrences coalesce to one run. Each occurrence gets a new job.
+
+```text
+---
+when: 0 9 * * 1-5
+project: tool-402
+---
+Review current public status using the configured status tool. Report changes only.
+```
+
+## Verification and upstream updates
+
+```sh
+python3 -m unittest discover -s tests -v
+git clone https://github.com/slavingia/mote.git ../mote
+git -C ../mote log -1 --oneline
+python3 scripts/sync_mote.py ../mote "$(git -C ../mote rev-parse HEAD)"
+git diff -- emin/upstream.py emin/LICENSE.mote
+python3 -m unittest discover -s tests -v
+```
+
+Review the upstream commit before syncing. The script extracts functions using the Python syntax tree, without executing upstream code. Check the resulting diff before testing. This is selective vendoring, not a GitHub fork. Only calendar parsing, skill windows, tool signatures and schemas sync automatically when you run it. The MCP client was adapted separately. Review the remaining upstream changes manually. No silent self-updates.
+
+Sources: [Mote](https://github.com/slavingia/mote/tree/3af92dc96004cf95d06b3fcc41947523405ca912), [OptMem](https://github.com/VictorTaelin/OptMem), [WhatsApp Agent Platform manual](https://www.whatsapp.com/developer/WhatsApp-Agent-Platform-Developer-Manual.pdf), [x402 exact EVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_evm.md).
