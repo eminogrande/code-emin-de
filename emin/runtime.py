@@ -38,11 +38,13 @@ def command(s, text, origin=None, tx=None):
     if name in ("/steer", "/pause", "/stop", "/resume"):
         num, _, change = rest.partition(" ")
         return {"job": int(num), "state": s.control(int(num), name[1:], change, tx=tx)}
-    if name == "/work":
+    if name == "/local":
+        job = s.submit("local", rest, "local", origin, tx=tx)
+    elif name == "/work":
         project, _, goal = rest.partition(" ")
         job = s.submit(project, goal, origin=origin, tx=tx)
     elif name.startswith("/"):
-        raise ValueError("Commands: /wallet [name], /status [id], /work project goal, /steer id change, /pause id, /resume id, /stop id")
+        raise ValueError("Commands: /local question, /wallet [name], /status [id], /work project goal, /steer id change, /pause id, /resume id, /stop id")
     else:
         job = s.submit("inbox", text, "chat", origin, tx=tx)
     return {"job": job, "state": "received"}
@@ -58,7 +60,7 @@ def serve(s, stop):
         s.recover()
         a = Agents(s)
         last = 0
-        with a.pool, ThreadPoolExecutor(max_workers=3) as runner:
+        with a.pool, ThreadPoolExecutor(max_workers=4) as runner:
             active = {}
             while not stop.is_set():
                 now = time.monotonic()
@@ -74,7 +76,11 @@ def serve(s, stop):
                     chat = s.claim("chat", 75)
                     if chat:
                         active["@"] = runner.submit(a.run, chat)
-                busy = [x for x in active if x != "@"]
+                if "@local" not in active:
+                    local = s.claim("local", 135)
+                    if local:
+                        active["@local"] = runner.submit(a.run, local)
+                busy = [x for x in active if not x.startswith("@")]
                 if len(busy) < 2:
                     job = s.claim("work", busy=busy)
                     if job:

@@ -2,6 +2,14 @@
 
 A personal Python runtime for a single owner. Start with an inbox. Name a project when a repository, a recurring job or a set of decisions needs continuity. A PMA can assign workers without asking. Each worker keeps a stable name, starts a clean conversation and shares the CEA wallet. No per-payment approval.
 
+## Release checklist
+
+1. From the repository root run `python3 scripts/check-services.py`. This sends an unsigned test prompt, reads public metadata and checks for a Base USDC challenge. The starter route uses operator funds. No spending key is loaded. A 402 verifies only the challenge. Check actual settlement separately.
+2. On the Pi, run `python3 -m emin init`. In `~/.emin/config.json` set `local.url` to the existing OpenAI-compatible loopback chat endpoint and `local.model` to its served model ID. The default `http://127.0.0.1:9931/v1/chat/completions` and model `local` are examples. Use 127.0.0.1 or ::1. Keep `cea_model` and `work_model` at `auto`. Use `free` for both during tests until the paid inference incident is resolved. Set `hub` to `https://tools.paymentrequired.com` once its catalog is live.
+3. Start the service as described below. Send `/local Say hello`, then a normal message and `/status` while local inference runs. Try `/stop ID`. The local job permits one 128-token answer with a 120-second HTTP timeout. It uses no tools, history, payment or remote fallback. Inputs and answers remain in the job journal. WhatsApp itself still sees messages sent through that channel.
+4. Confirm user lingering and service recovery after a Pi reboot. Pair only after the owner verifies the passkey returns the same address twice. Rotate the WhatsApp key and enable its bridge on just one host.
+5. For an optional Mac test, run the foreground commands below in two terminals with Python 3.12. Use a separate empty EMIN_HOME on both terminals and leave the WhatsApp bridge on the Pi. The systemd installer is Linux only.
+
 ## Start locally
 
 Use Python 3.10+ on Linux with SQLite and network access to Auto. From this checkout, in separate terminals:

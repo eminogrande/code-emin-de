@@ -4,6 +4,8 @@ Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent
 
 ## Agent Emin for Raspberry Pi 5 · Python preview
 
+Use the Pi for the always-on service. Hosted Auto handles normal messages. Send `/local question` to run a single text request on a slow loopback model without blocking the CEA. The Mac can run a separate foreground test. See the [release checklist](docs/EMIN.md#release-checklist) and run `python3 scripts/check-services.py` to check the hosted routes without a wallet.
+
 [Setup, commands, WhatsApp and payments](docs/EMIN.md) · [Runtime design](docs/ARCHITECTURE.md)
 
 Start with `python3 -m emin init`, then run `python3 -m emin serve` and `python3 -m emin chat` in separate terminals. The Python path has no Node, Hermes or pi-durable dependency. It uses selected Mote functions, hosted inference, SQLite and OptMem. One optional CEA signing wallet funds every role without per-call prompts. The WhatsApp personal agent bridge is opt-in. Free chat requires the sponsor endpoint to be enabled.

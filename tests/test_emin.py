@@ -169,6 +169,51 @@ class LocalServer(Base):
 
 
 class HTTP(LocalServer):
+    def test_local_slow_does_not_block_or_send_context(self):
+        ready, release, stop = threading.Event(), threading.Event(), threading.Event()
+        cfg = self.a.cfg
+        cfg["local"].update(url=self.url, model="small", x402=True, key_env="UNSET")
+        (self.s.home/"config.json").write_text(json.dumps(cfg))
+        def respond(body, headers):
+            if body["model"]=="small":
+                ready.set()
+                release.wait(6)
+            return 200,{"choices":[{"message":{"content":body["model"]},"finish_reason":"stop"}]},{}
+        self.respond = respond
+        runner = threading.Thread(target=runtime.serve,args=(self.s,stop))
+        runner.start()
+        try:
+            job = runtime.command(self.s,"/local short prompt")["job"]
+            self.assertTrue(ready.wait(3))
+            chat = runtime.command(self.s,"are you available?")["job"]
+            eventually(lambda:runtime.status(self.s,chat)[0]["state"]=="done")
+            self.assertEqual(runtime.status(self.s,job)[0]["state"],"running")
+            self.assertNotIn("short prompt",json.dumps(self.requests[1][0]))
+            body,headers = self.requests[0]
+            self.assertEqual(body["messages"],[{"role":"user","content":"short prompt"}])
+            self.assertNotIn("tools",body)
+            self.assertNotIn("Payment-Signature",headers)
+            self.assertNotIn("Authorization",headers)
+            runtime.command(self.s,f"/stop {job}")
+        finally:
+            release.set()
+            stop.set()
+            runner.join(5)
+        self.assertEqual(runtime.status(self.s,job)[0]["state"],"stopped")
+
+    def test_local_refuses_remote_and_never_pays(self):
+        runtime.command(self.s,"/local hello")
+        job = self.s.claim("local")
+        self.a.cfg["local"]["url"]="https://example.com/v1/chat/completions"
+        with self.assertRaisesRegex(ValueError,"loopback"):
+            self.a.local(job)
+        self.a.cfg["local"].update(url=self.url,x402=True)
+        self.respond=lambda body,headers:(402,{},{"Payment-Required":"invalid"})
+        self.assertRaises(RuntimeError,self.a.local,job)
+        self.assertEqual(len(self.requests),1)
+        self.assertFalse(self.s.rows("SELECT * FROM charges"))
+
+
     @unittest.skipUnless(importlib.util.find_spec("eth_account"), "optional signer")
     def test_free_then_funded_then_uncertain(self):
         self.a.cfg["auto"]["url"] = self.url

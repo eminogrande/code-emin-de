@@ -118,7 +118,12 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
     h = {"Content-Type": "application/json", **(headers or {})}
     if spec.get("key_env"):
         h["Authorization"] = "Bearer " + os.environ[spec["key_env"]]
-    client = urllib.request.build_opener(Direct)
+    if spec.get("loopback"):
+        if u.hostname not in ("127.0.0.1","::1") or spec.get("x402") or spec.get("key_env"):
+            raise ValueError("Local inference needs an uncredentialed loopback endpoint")
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct)
+    else:
+        client = urllib.request.build_opener(Direct)
 
     def send():
         with store.db(True) as db:

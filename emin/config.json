@@ -21,5 +21,9 @@
   "free": {
     "url": "https://auto.paymentrequired.com/v1/free/chat/completions",
     "model": "free"
+  },
+  "local": {
+    "url": "http://127.0.0.1:9931/v1/chat/completions",
+    "model": "local"
   }
 }

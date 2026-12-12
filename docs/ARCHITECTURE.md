@@ -9,6 +9,7 @@ The [new runtime](EMIN.md) keeps the owner inbox independent of background infer
 ```mermaid
 flowchart TD
     User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]
+    Store --> Local["Explicit /local · one text request"]
     Store <--> CEA["CEA · free or paid Auto"]
     CEA --> PMA["PMA · optional project"]
     PMA --> EWA["EWA · fresh assignment"]
@@ -19,6 +20,8 @@ flowchart TD
     CEA --> Pay
     Pay --> Services["Configured inference and tools"]
 ```
+
+Local requests have one independent runner slot alongside one CEA and two project slots. The local model sees only the submitted question. It cannot call tools, sign payments or forward the question to Auto. The normal revision check discards its result after a stop. The model server may continue computing until its request finishes.
 
 The default Auto profile calls the anonymous starter route while unpaired or when a payment is unresolved. For a paired wallet, the agent requests a quote and checks Base USDC against that exact amount before signing. If the balance is insufficient or the RPC fails, only inference falls back to free chat. An ambiguous signed request stays held for reconciliation. No tool is replayed. The starter transport ignores credentials and payment configuration.
 

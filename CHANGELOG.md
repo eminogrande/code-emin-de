@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 · Pi with optional local inference
+
+- Added an independent /local queue, loopback-only transport, steering tests during a slow local reply, a macOS Python CI job and an unsigned deployment check for the router, wallet and tools.
+
 ## 2026-12-12 · One owner and short turns
 
 - Changed the Python default to sponsored Auto chat, added name-first passkey links and enabled paid inference when the shared wallet covers the quote. A held payment suspends paid inference until reconciliation.

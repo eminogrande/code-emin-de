@@ -44,8 +44,9 @@ class Agents:
     def __init__(self, store):
         self.s = store
         self.cfg = json.loads((store.home / "config.json").read_text())
-        if "free" not in self.cfg:
-            self.cfg["free"] = json.loads((ROOT / "config.json").read_text())["free"]
+        defaults = json.loads((ROOT / "config.json").read_text())
+        for name in ("free", "local"):
+            self.cfg.setdefault(name, defaults[name])
         self.soul = (store.home / "SOUL.md").read_text()
         self.mem = self.cfg.get("memory","local")
         if self.mem not in ("local","hosted","off") or (self.mem=="hosted" and not self.cfg.get("hub")):
@@ -294,9 +295,27 @@ class Agents:
             self.s.log(job, "worker", f"{worker} · {answer}")
             return answer
 
+    def local(self, job):
+        cfg = self.cfg["local"]
+        spec = {"url":cfg["url"], "loopback":True}
+        data = {"model":cfg["model"], "stream":False, "max_tokens":128,
+                "messages":[{"role":"user","content":job["goal"]}]}
+        try:
+            reply, _ = pay.post(self.s, job, "local", spec, data, timeout=120)
+        except OSError as exc:
+            raise RuntimeError("Local model unavailable. Check the loopback URL and model ID in config.json.") from exc
+        choice = reply["choices"][0]
+        content = (choice["message"].get("content") or "").strip()
+        if not content or choice["message"].get("tool_calls"):
+            raise ValueError("Expected a local text answer")
+        return content + (" [truncated]" if choice.get("finish_reason")=="length" else "")
+
     def run(self, job):
         try:
-            result = self.chat(job) if job["kind"] == "chat" else self.project(job)
+            if job["kind"] == "local":
+                result = self.local(job)
+            else:
+                result = self.chat(job) if job["kind"] == "chat" else self.project(job)
             self.s.finish(job, result)
         except Stale:
             pass
