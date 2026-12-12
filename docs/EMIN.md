@@ -15,7 +15,7 @@ python3 -m emin serve
 python3 -m emin chat
 ```
 
-The default model URL is `http://127.0.0.1:9931/v1/chat/completions`. Set the actual URL and model ID in `~/.emin/config.json` and restart the service. An example for a local GGUF you already have:
+The default local fallback URL is `http://127.0.0.1:9931/v1/chat/completions`. Set the actual URL and model ID in `~/.emin/config.json` and restart the service. An example for a local GGUF you already have:
 
 ```sh
 llama-server -m "$HOME/models/nanbeige/Nanbeige4.3-3B-Q6_K.gguf" \
@@ -72,7 +72,7 @@ PYTHON="$HOME/.emin/signer/bin/python" sh scripts/pi-setup.sh
 
 Only fund this dedicated address with the Base USDC budget you are willing to spend. Back up the key outside Git before funding. Anyone controlling this account or its connectors could spend the balance. There is no interactive confirmation or separate worker balance. The wallet is local, not the hosted passkey wallet. No automatic top-ups. The supported path is a service responding with an HTTP 402 v2 exact Base USDC EIP-3009 challenge. This does not initiate arbitrary bank or Bitcoin transfers.
 
-Set `work_model` to `auto` to route PMA and EWA calls to the configured auto endpoint. Leave the CEA on local inference. The client expects an exact resource URL, an OpenAI-compatible response and a successful payment receipt. Verify the server contract before funding. A bearer-only endpoint needs a separate credential supplied via the configured `key_env`. A JSON-RPC application-level quote alone does not constitute an HTTP 402 challenge.
+Set `work_model` to `auto` to route PMA and EWA calls to the configured auto endpoint. Set cea_model to auto for the CEA. With no local spending key, x402 inference falls back to the local endpoint. The client expects an exact resource URL, an OpenAI-compatible response and a successful payment receipt. Verify the server contract before funding. A bearer-only endpoint needs a separate credential supplied via the configured `key_env`. A JSON-RPC application-level quote alone does not constitute an HTTP 402 challenge.
 
 Reservations precede signing. The funds on the shared address are the spending boundary. This release does not query on-chain balance or verify finality. The ledger records server receipts. Inspect `python3 -m emin charges`. In case of uncertainty, verify with the provider and on-chain history first. Use `python3 -m emin settle <reservation-id> <verified-tx-hash>` or `void` only after establishing that it did not settle. Never approve a second payment merely because the first response was lost.
 
@@ -126,3 +126,11 @@ python3 -m unittest discover -s tests -v
 Review the upstream commit before syncing. The script extracts functions using the Python syntax tree, without executing upstream code. Check the resulting diff before testing. This is selective vendoring, not a GitHub fork. Only calendar parsing, skill windows, tool signatures and schemas sync automatically when you run it. The MCP client was adapted separately. Review the remaining upstream changes manually. No silent self-updates.
 
 Sources: [Mote](https://github.com/slavingia/mote/tree/3af92dc96004cf95d06b3fcc41947523405ca912), [OptMem](https://github.com/VictorTaelin/OptMem), [WhatsApp Agent Platform manual](https://www.whatsapp.com/developer/WhatsApp-Agent-Platform-Developer-Manual.pdf), [x402 exact EVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_evm.md).
+
+## One-wallet preview
+
+- Set cea_model and work_model to auto or local. A fresh installation prefers auto once a CEA key is present. Old config files are preserved. The coordinator uses short turns. Direct commands bypass the model. A correction changes the revision and invalidates stale results at the next safe point. Already dispatched external calls cannot be undone.
+- Set memory to local, hosted or off. Hosted needs a hub HTTPS origin in config.json. Off removes automatic recall and memory actions from model turns. Chat history and job state remain. Explicit CLI note and recall still operate on local files. Set delegate to false for a conversation-only CEA. Disable paymentrequired and circle to disable worker discovery of these services. Do not put secrets into directory search terms.
+- The find tool returns at most three options with own services first. A worker can buy a selected matching Base USDC exact POST from Circle using use. It does not install remote code. The hub URL enables its specific operations. Third-party results and descriptions are untrusted. No fee is added. For a direct CLI call use python -m emin tool find '{"query":"vault"}' then python -m emin tool vault.list '{}'. Read JSON from stdin with a dash. Terminal output may contain private data.
+- To pair after deploying the passkey page, install eth-account==0.13.7 and cryptography==50.0.0 in your Python environment and run python -m emin pair with a fresh EMIN_HOME. Enter only your own device code at https://wallet.paymentrequired.com/passkey. Check the derived address. Paste the encrypted reply back in that same terminal. Anyone with the local spending key can spend its full balance. Pairing refuses to overwrite another key. The wallet command creates a standalone test key if none exists.
+- The hosted task service can run while the Pi sleeps. Read results with python -m emin tool tasks.events '{"after":0}'. There is no automatic WhatsApp push for those hosted events yet. The existing WhatsApp integration handles jobs originating in its owner conversation.

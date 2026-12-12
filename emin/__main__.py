@@ -19,7 +19,7 @@ def emit(obj):
 
 def main():
     p = argparse.ArgumentParser(description="Agent Emin · start serve once, use chat or send from any terminal.")
-    p.add_argument("action", choices="init serve chat send status events note recall wallet charges settle whatsapp-key whatsapp".split())
+    p.add_argument("action", choices="init serve chat send status events note recall wallet pair tool charges settle whatsapp-key whatsapp".split())
     p.add_argument("args", nargs="*")
     opts = p.parse_args()
     args, cmd = opts.args, opts.action
@@ -44,6 +44,31 @@ def main():
         if len(args) != 2 or not args[1]:
             p.error("settle <reservation> <verified-receipt-or-void>")
         s.settle(args[0], None if args[1] == "void" else args[1])
+    elif cmd == "pair":
+        from .pair import pair
+        pair(s.home)
+    elif cmd == "tool":
+        from .catalog import Catalog
+        from . import pay
+        cfg = json.loads((s.home/"config.json").read_text())
+        if not args:
+            p.error("tool <operation> [JSON object or - for stdin]")
+        op = args[0]
+        payload = json.loads(sys.stdin.read() if args[1:]==["-"] else args[1] if len(args)>1 else "{}")
+        catalog = Catalog(cfg)
+        if op=="find":
+            print(catalog.discover(payload["query"]))
+            return
+        catalog.discover_local(op)
+        num = s.submit("cli",op,"cli")
+        job = s.claim("cli",90,only=num)
+        try:
+            value = catalog.use(s,job,"cli",op,payload)
+            s.finish(job,"Tool returned. See terminal output.")
+            print(value)
+        except Exception:
+            s.finish(job,"Tool failed. Inspect charges.","paused")
+            raise
     elif cmd == "wallet":
         print("Shared CEA · Base USDC ·", wallet(s.home, "cea", True).address)
     elif cmd == "whatsapp-key":

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 · One owner and short turns
+
+- Added router-first inference, optional shared hosted memory, bounded tool discovery, direct charged CLI calls and encrypted passkey wallet pairing. Added regression coverage for live steering while a worker is blocked.
+
 All notable changes to `agent-emin-de` are recorded here in reverse chronological order.
 Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` in sync, pushes to GitHub, and reports a concise changelog in the turn summary.
 

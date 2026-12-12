@@ -1,0 +1,87 @@
+import json
+import os
+import secrets
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+from unittest.mock import patch
+
+from emin import runtime
+from emin.agents import Agents
+from emin.catalog import Catalog
+
+
+class Modular(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.s = runtime.setup(tmp.name)
+        self.a = Agents(self.s)
+        self.addCleanup(self.a.pool.shutdown)
+
+    def test_router_first_fallback_no_tools_replayed(self):
+        f = self.s.home / "wallets"
+        f.mkdir()
+        (f/"cea").touch()
+        self.s.submit("test","hi","chat")
+        job = self.s.claim("chat")
+        with patch.object(self.a,"infer",side_effect=[TimeoutError(),{"content":"local"}]) as fake:
+            self.assertEqual(self.a.model(job,"cea",[],[])["content"],"local")
+            self.assertEqual([c.args[-1] for c in fake.call_args_list],["auto","local"])
+
+    def test_empty_cea(self):
+        self.a.mem="off"
+        self.a.cfg["delegate"]=False
+        self.s.submit("test","hi","chat")
+        with patch.object(self.a,"model",return_value={"content":"hi"}) as fake:
+            self.a.chat(self.s.claim("chat"))
+            self.assertEqual(fake.call_args.args[-1],[])
+            self.assertFalse((self.s.home/"memory").exists())
+
+    def test_discovery_limits(self):
+        c=Catalog({"hub":"https://example.org","memory":"off","paymentrequired":True})
+        self.assertNotIn("memory.note",c.local)
+        self.assertEqual(len(json.loads(c.discover("tasks"))),3)
+        self.assertRaises(ValueError,c.use,self.s,{},"worker","https://unlisted.example",{})
+
+    def test_steer_during_blocked_worker(self):
+        ready = threading.Event()
+        release = threading.Event()
+        stop = threading.Event()
+        def model(a,job,agent,messages,schemas):
+            if agent=="cea":
+                return {"content":"available"}
+            if agent.startswith("pma-") and messages[-1]["role"]!="tool":
+                return {"tool_calls":[{"id":"1","type":"function","function":{"name":"assign",
+                    "arguments":json.dumps({"worker":"builder","task":job["goal"]})}}]}
+            if agent=="ewa-builder" and job["revision"]==1:
+                ready.set()
+                release.wait(5)
+                return {"content":"stale worker"}
+            return {"content":job["goal"]}
+        def wait(fn):
+            for i in range(150):
+                if fn():
+                    return True
+                time.sleep(.02)
+            return False
+        with patch.object(Agents,"model",model):
+            thread=threading.Thread(target=runtime.serve,args=(self.s,stop))
+            thread.start()
+            try:
+                j = runtime.command(self.s,"/work trip first")["job"]
+                self.assertTrue(ready.wait(3))
+                k = runtime.command(self.s,"Are you available?")["job"]
+                self.assertTrue(wait(lambda:runtime.status(self.s,k)[0]["state"]=="done"))
+                self.assertFalse(release.is_set())
+                runtime.command(self.s,f"/steer {j} instead do second")
+                release.set()
+                self.assertTrue(wait(lambda:runtime.status(self.s,j)[0]["state"]=="done"))
+                self.assertIn("second",runtime.status(self.s,j)[0]["latest"])
+                self.assertNotIn("stale worker",str(runtime.events(self.s,0)))
+            finally:
+                release.set()
+                stop.set()
+                thread.join(5)

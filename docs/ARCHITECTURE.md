@@ -1,5 +1,7 @@
 # Architecture, Auto Router, Hooks & Unix Socket
 
+The Pi keeps the owner inbox, revisions and spending key. A hosted scheduler can run during Pi downtime. Its task events are polled on demand. The CEA and workers use one payer address. The passkey page encrypts a derived EVM spending key to an ephemeral device key. No other credential domain is used for pairing.
+
 ## Python preview · separate entry point
 
 The [new runtime](EMIN.md) keeps the owner inbox independent of background inference. A single process holds the scheduler lock. SQLite stores accepted messages, job revisions, deadlines, payment reservations and progress. The terminal and WhatsApp poller are separate clients. Neither waits for a worker. The owner can control a job during a model outage.
@@ -7,7 +9,7 @@ The [new runtime](EMIN.md) keeps the owner inbox independent of background infer
 ```mermaid
 flowchart TD
     User["CLI or private WhatsApp"] <--> Store["SQLite inbox and events"]
-    Store <--> CEA["CEA · local conversation"]
+    Store <--> CEA["CEA · Auto or local"]
     CEA --> PMA["PMA · optional project"]
     PMA --> EWA["EWA · fresh assignment"]
     EWA --> Store

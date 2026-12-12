@@ -1,8 +1,30 @@
 {
-  "local": {"url":"http://127.0.0.1:9931/v1/chat/completions","model":"Nanbeige4.3-3B-Q6_K","request":{"chat_template_kwargs":{"enable_thinking":false}}},
-  "auto": {"url":"https://auto.paymentrequired.com/v1/chat/completions","model":"auto","x402":true},
-  "work_model": "local",
-  "workers": ["research","builder","review"],
+  "local": {
+    "url": "http://127.0.0.1:9931/v1/chat/completions",
+    "model": "Nanbeige4.3-3B-Q6_K",
+    "request": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  },
+  "auto": {
+    "url": "https://auto.paymentrequired.com/v1/chat/completions",
+    "model": "auto",
+    "x402": true
+  },
+  "work_model": "auto",
+  "workers": [
+    "research",
+    "builder",
+    "review"
+  ],
   "parallel": 2,
-  "tools": {}
+  "tools": {},
+  "cea_model": "auto",
+  "memory": "local",
+  "paymentrequired": true,
+  "circle": true,
+  "hub": "",
+  "delegate": true
 }

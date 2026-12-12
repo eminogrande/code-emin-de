@@ -1,0 +1,48 @@
+"""Local terminal pairing. The device code must come from this terminal."""
+import base64
+import hashlib
+import os
+from getpass import getpass
+
+
+def ephemeral():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    private = ec.generate_private_key(ec.SECP256R1())
+    pub = private.public_key().public_bytes(Encoding.X962,PublicFormat.UncompressedPoint)
+    return private, base64.b64encode(pub).decode()
+
+
+def unlock(private, reply):
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from eth_account import Account
+    address, payload = reply.split(".")
+    raw = base64.b64decode(payload,validate=True)
+    if len(raw)!=125:
+        raise ValueError("Incorrect response length")
+    pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),raw[:65])
+    salt = hashlib.sha256(b"paymentrequired.com|webauthn-prf|v1").digest()
+    aes = HKDF(hashes.SHA256(),32,salt,b"paymentrequired.com/pi/v1").derive(private.exchange(ec.ECDH(),pub))
+    key = AESGCM(aes).decrypt(raw[65:77],raw[77:],address.encode())
+    if Account.from_key(key).address.lower()!=address:
+        raise ValueError("Wrong wallet")
+    return key
+
+
+def pair(home):
+    root = home / "wallets"
+    root.mkdir(exist_ok=True,mode=0o700)
+    path = root / "cea"
+    if path.exists():
+        raise ValueError("Existing wallet. Choose a fresh EMIN_HOME to pair another.")
+    private, code = ephemeral()
+    print("Open https://wallet.paymentrequired.com/passkey → Connect my own Pi")
+    print("Paste this device code there, then Open wallet.",code,sep="\n")
+    reply = getpass("Encrypted response: ").strip()
+    key = unlock(private,reply)
+    with open(path,"xb",opener=lambda p,f:os.open(p,f,0o600)) as out:
+        out.write(key)
+    print("Paired",reply.split(".")[0])

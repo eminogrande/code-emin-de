@@ -1,5 +1,6 @@
 """HTTP transport and optional Base USDC x402 v2 exact payments. Never retry a signed request."""
 import base64
+import hashlib
 import json
 import os
 import re
@@ -39,7 +40,9 @@ def wallet(home, agent, create=False):
 
 
 def quote(challenge, url):
-    if challenge.get("x402Version") != 2 or challenge["resource"]["url"] != url:
+    target = challenge["resource"]["url"]
+    u = urllib.parse.urlsplit(url)
+    if challenge.get("x402Version") != 2 or target not in (url, u.path + ("?" + u.query if u.query else "")):
         raise ValueError("Unexpected x402 version or resource")
     for q in challenge["accepts"]:
         extra = q.get("extra") or {}
@@ -63,11 +66,11 @@ def typed(auth):
                 message_data=auth)
 
 
-def sign(account, challenge, q):
+def sign(account, challenge, q, nonce=None):
     now = int(time.time())
     auth = {"from": account.address, "to": q["payTo"], "value": q["amount"],
             "validAfter": str(now - 60), "validBefore": str(now + q["maxTimeoutSeconds"]),
-            "nonce": "0x" + secrets.token_hex(32)}
+            "nonce": nonce or "0x" + secrets.token_hex(32)}
     signed = account.sign_typed_data(**typed(auth))
     payload = {"signature": "0x" + signed.signature.hex(), "authorization": auth}
     return base64.b64encode(json.dumps(dict(x402Version=2, resource=challenge["resource"],
@@ -101,7 +104,7 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
     h = {"Content-Type": "application/json", **(headers or {})}
     if spec.get("key_env"):
         h["Authorization"] = "Bearer " + os.environ[spec["key_env"]]
-    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct)
+    client = urllib.request.build_opener(Direct)
 
     def send():
         with store.db(True) as db:
@@ -115,13 +118,29 @@ def post(store, job, agent, spec, body, headers=None, timeout=60):
             if exc.code != 402 or not spec.get("x402"):
                 raise
             challenge = decode(exc.headers["Payment-Required"])
-        q = quote(challenge, url)
+        target = url
+        if url.startswith("https://mail.paymentrequired.com/v1/"):
+            args = dict(body)
+            op = u.path.split("/")[-1]
+            if op=="read_inbox":
+                args.setdefault("limit",20)
+            if op=="send_email":
+                args["text"],args["subject"] = args["text"].strip(),args["subject"].strip()
+            doc = json.dumps({"args":args,"tool":op},sort_keys=True,separators=(",",":"),ensure_ascii=False)
+            target += "?request=" + hashlib.sha256(doc.encode()).hexdigest()
+        q = quote(challenge, target)
+        if spec.get("external") and (q["amount"]!=spec["price"] or q["payTo"].lower()!=spec["payee"].lower()):
+            raise ValueError("Directory price or payee changed. Rediscover before payment.")
+        nonce = None
+        if challenge.get("extensions",{}).get("pr-bound-nonce"):
+            h["X-PR-Salt"] = salt = secrets.token_hex(16)
+            nonce = "0x" + hashlib.sha256(b"pr-v1\n" + url.encode() + b"\n" + data + b"\n" + salt.encode()).hexdigest()
         account = wallet(store.home, "cea")
         key = secrets.token_hex(16)
         scope = "cea"
         store.reserve(job, agent, scope, key, int(q["amount"]), q["payTo"])
         try:
-            h["Payment-Signature"] = sign(account, challenge, q)
+            h["Payment-Signature"] = sign(account, challenge, q, nonce)
         except Exception:
             store.settle(key)
             raise

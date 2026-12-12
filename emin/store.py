@@ -102,10 +102,10 @@ class Store:
             event(db, job, action, change or state)
             return state
 
-    def claim(self, kind, seconds=600, busy=()):
+    def claim(self, kind, seconds=600, busy=(), only=None):
         with self.db(True) as db:
             for r in db.execute("SELECT * FROM jobs WHERE kind=? AND state='queued' ORDER BY id", (kind,)):
-                if r["project"] in busy:
+                if r["project"] in busy or (only is not None and only != r["id"]):
                     continue
                 db.execute("UPDATE jobs SET state='running',deadline=coalesce(deadline,?) WHERE id=?",
                            (int(time.time()) + seconds, r["id"]))
