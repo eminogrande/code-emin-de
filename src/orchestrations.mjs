@@ -70,10 +70,10 @@ export function validateOrchestrationName(value) {
 }
 
 /**
- * Resolve an optional agent working directory safely inside `workspaceDir` (or `/opt/pi-durable-swarm`).
+ * Resolve an optional agent working directory safely inside `workspaceDir` (or `/opt/agent-emin-de`).
  * Rejects path traversal (`..` escaping allowed roots).
  */
-export function resolveSafeAgentCwd(rawCwd, workspaceDir, extraAllowedRoots = ["/opt/pi-durable-swarm"]) {
+export function resolveSafeAgentCwd(rawCwd, workspaceDir, extraAllowedRoots = ["/opt/agent-emin-de"]) {
   const clean = optionalBoundedString(rawCwd, "cwd", 300);
   if (!clean) return workspaceDir;
   const base = resolve(workspaceDir);

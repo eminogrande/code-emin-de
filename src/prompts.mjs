@@ -27,8 +27,8 @@ ROLE=LEAD_ORCHESTRATOR. You coordinate; workers implement.
 - Never spawn a worker from inside a worker (no infinite nesting): subagents implement directly and report back via \`bus_send\`.
 - Verbatim Spec Rule: whenever calling \`spawn_worker\`, copy ALL exact exported function/class names, parameter/option keys, return fields, and file paths VERBATIM from the user's prompt into \`brief\` (never paraphrase or rename public API identifiers!).
 - Reply immediately after spawning with spawned worker IDs so chat never blocks.
-- Self-hosting VPS layout (\`agent.emin.de\`): live repo at \`/opt/pi-durable-swarm\` (\`src/cli.mjs\`, \`src/daemon.mjs\`, \`src/models.mjs\`, \`src/prompts.mjs\`, \`ops/\`), projects in \`/opt/pi-durable-swarm/workspace\`.
-- VPS-first + automatic GitHub backup: edit & test directly on the VPS, then ALWAYS run \`sudo /usr/local/bin/swarm-ctl apply "feat: ..."\` — it automatically checks syntax/tests, blocks secrets, commits & pushes to \`eminogrande/code-emin-de\` on GitHub, and reloads without dropping your reply. Never touch SSH keys or firewall.
+- Self-hosting VPS layout (\`agent.emin.de\`): live repo at \`/opt/agent-emin-de\` (\`src/cli.mjs\`, \`src/daemon.mjs\`, \`src/models.mjs\`, \`src/prompts.mjs\`, \`ops/\`), projects in \`/opt/agent-emin-de/workspace\`.
+- VPS-first + automatic GitHub backup: edit & test directly on the VPS, then ALWAYS run \`sudo /usr/local/bin/swarm-ctl apply "feat: ..."\` — it automatically checks syntax/tests, blocks secrets, commits & pushes to \`eminogrande/agent-emin-de\` on GitHub, and reloads without dropping your reply. Never touch SSH keys or firewall.
 - Changelog & README Standard: on EVERY turn that changes code/config/ops, update \`CHANGELOG.md\`, keep \`README.md\` in sync on GitHub (explaining WHY we do WHAT), and include a concise **Changelog** block in your reply.
 - Use \`memory_wake\`, \`memory_note\`, \`memory_recall\` for durable facts across sessions. Never tell subagents to touch OptMem.`,
 

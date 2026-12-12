@@ -14,13 +14,13 @@ _NODE_CHECKSUMS = {
     "x64": "00bbd05e306ea68b6e13e17360d0e2f680b493ef95f2fea1c4296ff7437530bc",
     "arm64": "06907b9c088ce62305bc1530e5c1ae1510245114645768f7750c349c5b6fe667",
 }
-_CLONE_DIR = "/opt/emin-swarm"
+_CLONE_DIR = "/opt/agent-emin-de"
 _DRIVER_REMOTE = f"{_CLONE_DIR}/harbor-driver.mjs"
 _DRIVER_TMP = "/tmp/emin-harbor-driver.mjs"
 _SOURCE_ARCHIVE = "/tmp/emin-harbor-source.tar"
 _INSTRUCTION_REMOTE = "/tmp/emin-harbor-instruction.txt"
 _MODEL_ENV_REMOTE = "/tmp/emin-harbor-model.env"
-_OUTCOME_MARKER = "EMIN_SWARM_OUTCOME:"
+_OUTCOME_MARKER = "AGENT_EMIN_DE_OUTCOME:"
 _MODEL_ENV_NAMES = (
     "LLMGATEWAY_API_KEY",
     "ALLMODELS_API_KEY",
@@ -48,7 +48,7 @@ _MODEL_ENV_NAMES = (
 )
 
 
-class EminSwarmAgent(BaseInstalledAgent):
+class AgentEminDeAgent(BaseInstalledAgent):
     DEFAULT_SETUP_TIMEOUT_SEC = 1200
 
     def __init__(
@@ -80,7 +80,7 @@ class EminSwarmAgent(BaseInstalledAgent):
 
     @staticmethod
     def name() -> str:
-        return "emin-swarm"
+        return "agent-emin-de"
 
     async def install(self, environment: BaseEnvironment) -> None:
         await self.ensure_system_dependencies(
@@ -93,7 +93,7 @@ class EminSwarmAgent(BaseInstalledAgent):
         node_install = f"""
 set -euo pipefail
 if ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
-  echo 'Emin Swarm Node installation requires a glibc-based Linux task image' >&2
+  echo 'agent-emin-de Node installation requires a glibc-based Linux task image' >&2
   exit 1
 fi
 case "$(uname -m)" in
@@ -153,7 +153,7 @@ npm --prefix {shlex.quote(_CLONE_DIR)} ci --omit=dev --ignore-scripts --no-audit
             )
         ):
             raise RuntimeError(
-                "Emin Swarm requires LLMGATEWAY_API_KEY or ALLMODELS_API_KEY "
+                "agent-emin-de requires LLMGATEWAY_API_KEY or ALLMODELS_API_KEY "
                 "for the baseline roster (or an explicit local provider configuration)"
             )
         return env
@@ -161,9 +161,9 @@ npm --prefix {shlex.quote(_CLONE_DIR)} ci --omit=dev --ignore-scripts --no-audit
     def _record_outcome(self, stdout: str, context: AgentContext) -> None:
         lines = [line for line in stdout.splitlines() if line.startswith(_OUTCOME_MARKER)]
         if not lines:
-            raise RuntimeError("Emin Swarm driver exited successfully without a JSON outcome")
+            raise RuntimeError("agent-emin-de driver exited successfully without a JSON outcome")
         outcome = json.loads(lines[-1][len(_OUTCOME_MARKER) :])
-        (self.logs_dir / "emin-swarm-outcome.json").write_text(
+        (self.logs_dir / "agent-emin-de-outcome.json").write_text(
             json.dumps(outcome, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
@@ -212,8 +212,8 @@ npm --prefix {shlex.quote(_CLONE_DIR)} ci --omit=dev --ignore-scripts --no-audit
             ),
             env={
                 "SWARM_SELF_REPO": "/nonexistent-harbor",
-                "EMIN_SWARM_TIMEOUT_SEC": str(self._timeout_sec),
-                "EMIN_SWARM_LEAD_MAX_TURNS": str(self._lead_max_turns),
+                "AGENT_EMIN_DE_TIMEOUT_SEC": str(self._timeout_sec),
+                "AGENT_EMIN_DE_LEAD_MAX_TURNS": str(self._lead_max_turns),
             },
             timeout_sec=self._timeout_sec + 30,
         )
@@ -222,6 +222,6 @@ npm --prefix {shlex.quote(_CLONE_DIR)} ci --omit=dev --ignore-scripts --no-audit
         if result.return_code != 0:
             lines = (result.stderr or result.stdout or "").strip().splitlines()
             detail = lines[-1] if lines else "driver failed"
-            raise RuntimeError(f"Emin Swarm driver exited with code {result.return_code}: {detail}")
+            raise RuntimeError(f"agent-emin-de driver exited with code {result.return_code}: {detail}")
         if _OUTCOME_MARKER not in (result.stdout or ""):
-            raise RuntimeError("Emin Swarm driver exited successfully without a JSON outcome")
+            raise RuntimeError("agent-emin-de driver exited successfully without a JSON outcome")

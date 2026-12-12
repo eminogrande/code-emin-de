@@ -163,7 +163,7 @@ test("1. real MCP initialize/list/call exposes exactly four annotated tools and 
     "GET /orchestrations": { orchestrations },
   }));
 
-  assert.equal(client.getServerVersion()?.name, "agent-emin");
+  assert.equal(client.getServerVersion()?.name, "agent-emin-de");
   const listed = await client.listTools();
   for (const name of ["memory_wake", "memory_recall", "memory_note"]) {
     const tool = listed.tools.find((item) => item.name === name);

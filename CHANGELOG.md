@@ -1,16 +1,17 @@
 # Changelog
 
-All notable changes to `code-emin-de` are recorded here in reverse chronological order.
+All notable changes to `agent-emin-de` are recorded here in reverse chronological order.
 Standard: every code/config/ops turn updates `CHANGELOG.md`, keeps `README.md` in sync, pushes to GitHub, and reports a concise changelog in the turn summary.
 
 ---
 
 ## Unreleased
 
-### Documentation (2026-12-12 Agent Emin branding)
+### Documentation (2026-12-12 agent-emin-de branding)
 
-- **User-facing product branding (`README.md`, `docs/ARCHITECTURE.md`, `docs/target-tree.mmd`, `docs/target-tree.svg`):** renamed the product from Emin Swarm to **Agent Emin** and named `agent.emin.de` the primary domain, with `code.emin.de` documented as a legacy alias. The MCP registration name is now `agent-emin`; `swarm_*` tool names, repository/package names, and historical receipts are unchanged.
-- **Runtime identity (`src/swarm-mcp.mjs`, `src/prompts.mjs`, `ops/swarm-ctl`):** the MCP server now identifies itself as `agent-emin`, memory tools and Lead instructions name `agent.emin.de`, and default VPS self-update messages use the primary domain. MCP coverage pins the new identity and memory descriptions.
+- **Canonical slug (`README.md`, `docs/ARCHITECTURE.md`, `docs/target-tree.mmd`, `docs/target-tree.svg`):** renamed the product from Emin Swarm to **agent-emin-de** and made `agent-emin-de` the canonical repository and MCP registration name. `agent.emin.de` remains the primary domain and `code.emin.de` a legacy alias; the documented default VPS path is `/opt/agent-emin-de`. `swarm_*` tool names, upstream `@earendil-works/pi-durable` package names, and historical receipts are unchanged.
+- **Runtime identity (`src/swarm-mcp.mjs`, `src/prompts.mjs`, `ops/swarm-ctl`):** the MCP server identifies itself as `agent-emin-de`, memory tools and Lead instructions name `agent.emin.de`, and default VPS self-update messages use the primary domain. MCP coverage pins the identity and memory descriptions.
+- **Repository and runtime rename (`package.json`, `package-lock.json`, `src/daemon.mjs`, `src/cli.mjs`, `src/orchestrations.mjs`, `src/reinforce.mjs`, `src/harness-bench.mjs`, `compose.yaml`, `ops/`, `bench/harbor-emin/`):** GitHub and the local checkout now use `agent-emin-de`; default General orchestration, self-repository paths, Docker names, and Harbor adapter identifiers follow the canonical slug. Full suite: **107 passed, 0 failed, 1 skipped** (live Router credential not set).
 
 ### Features & Fixes (2026-12-11 auto router and no guardrails)
 

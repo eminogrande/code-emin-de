@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const SELF_REPO_DIR = process.env.SWARM_SELF_REPO || "/opt/pi-durable-swarm";
+const SELF_REPO_DIR = process.env.SWARM_SELF_REPO || "/opt/agent-emin-de";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   AssistantEntry,
@@ -774,7 +774,7 @@ export async function openSwarmDaemon({
         doc.orchestrations[DEFAULT_ORCHESTRATION_ID] = {
           ...(doc.orchestrations[DEFAULT_ORCHESTRATION_ID] || {
             id: DEFAULT_ORCHESTRATION_ID,
-            name: "code-emin-de",
+            name: "agent-emin-de",
             convId: ROOT_CONVERSATION_ID,
             createdAt: 0,
           }),
@@ -1300,7 +1300,7 @@ export async function openSwarmDaemon({
           sDoc.orchestrations ||= {};
           sDoc.orchestrations[DEFAULT_ORCHESTRATION_ID] ||= {
             id: DEFAULT_ORCHESTRATION_ID,
-            name: "code-emin-de",
+            name: "agent-emin-de",
             convId: ROOT_CONVERSATION_ID,
             createdAt: 0,
             skillIds: [],
@@ -1745,13 +1745,13 @@ export async function openSwarmDaemon({
     const all = [
       {
         id: DEFAULT_ORCHESTRATION_ID,
-        name: "code-emin-de",
+        name: "agent-emin-de",
         convId: ROOT_CONVERSATION_ID,
         createdAt: 0,
         preset: "repo",
         group: "Repos",
         cwd: SELF_REPO_DIR,
-        repoUrl: "https://github.com/eminogrande/code-emin-de",
+        repoUrl: "https://github.com/eminogrande/agent-emin-de",
         skillIds: normalizeSkillIds(general.skillIds || []),
         usedSkills: dedupeSlugs([...(general.skillIds || []), ...(general.usedSkills || [])]),
       },
@@ -1906,7 +1906,7 @@ export async function openSwarmDaemon({
       }
 
       const gitDir = targetOrch?.cwd || (targetWorkerId === "lead" ? SELF_REPO_DIR : "");
-      const gitName = targetOrch?.name || "code-emin-de";
+      const gitName = targetOrch?.name || "agent-emin-de";
       const gitCtx = gitDir ? await readGitContext(gitDir) : null;
       const gitPrefix = gitCtx
         ? `[GIT_CONTEXT: repo=${gitName} | branch=${gitCtx.branch} | head=${gitCtx.head} | dirty=${gitCtx.dirty}]\n`

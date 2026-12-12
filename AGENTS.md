@@ -1,4 +1,4 @@
-# Repository Working Standards (`code-emin-de`)
+# Repository Working Standards (`agent-emin-de`)
 
 Follow these mandatory rules on every turn that modifies code, configuration, infrastructure, or docs in this repository:
 

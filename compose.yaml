@@ -1,7 +1,7 @@
 services:
   swarm:
     build: .
-    container_name: pi-durable-swarm
+    container_name: agent-emin-de
     restart: unless-stopped
     ports:
       - "127.0.0.1:2222:22"

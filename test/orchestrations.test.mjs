@@ -60,14 +60,14 @@ test("validation bounds orchestration names, goals, roles and schedules", () => 
 });
 
 test("repo grouping derives from durable cwd/repo binding, not display names", () => {
-  const workspaceDir = "/opt/pi-durable-swarm/workspace";
+  const workspaceDir = "/opt/agent-emin-de/workspace";
   const bound = publicOrchestration({
     id: "frontend", name: "Emin Code Frontend", preset: "custom", group: "Agents",
-    cwd: "/opt/pi-durable-swarm",
+    cwd: "/opt/agent-emin-de",
   }, null, workspaceDir);
   assert.equal(bound.group, "Repos");
   assert.equal(bound.preset, "repo");
-  assert.equal(bound.cwd, "/opt/pi-durable-swarm");
+  assert.equal(bound.cwd, "/opt/agent-emin-de");
 
   const repoLess = publicOrchestration({
     id: "helper", name: "nuri-website", preset: "custom", group: "Agents", cwd: workspaceDir,
@@ -87,14 +87,14 @@ test("binding an existing orchestration preserves id and conversation history", 
     assert.ok((await daemon.readTranscript(original.conversationId, 20)).some((e) => e.text?.includes(marker)));
 
     const bound = await daemon.updateOrchestration(original.id, {
-      preset: "repo", cwd: "/opt/pi-durable-swarm",
+      preset: "repo", cwd: "/opt/agent-emin-de",
     });
     assert.equal(bound.id, original.id);
     assert.equal(bound.conversationId, original.conversationId);
     assert.equal((await daemon.listOrchestrations()).filter((o) => o.name === original.name).length, 1);
     const listed = (await daemon.listOrchestrations()).find((o) => o.id === original.id);
     assert.equal(listed.group, "Repos");
-    assert.equal(listed.cwd, "/opt/pi-durable-swarm");
+    assert.equal(listed.cwd, "/opt/agent-emin-de");
     assert.ok((await daemon.readTranscript(original.conversationId, 20)).some((e) => e.text?.includes(marker)));
   } finally {
     await daemon.close();

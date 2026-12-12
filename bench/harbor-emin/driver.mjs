@@ -5,12 +5,12 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { configure, LiveDoc } from "@earendil-works/pi-durable";
 import { openSwarmDaemon } from "./src/daemon.mjs";
 
-const OUTCOME_MARKER = "EMIN_SWARM_OUTCOME:";
+const OUTCOME_MARKER = "AGENT_EMIN_DE_OUTCOME:";
 const SOURCE_COMMIT = "77addff168d4201f3c7f3d60d3abbd9167f8d09a";
 const startedAt = Date.now();
-const timeoutSec = Number(process.env.EMIN_SWARM_TIMEOUT_SEC || "3600");
+const timeoutSec = Number(process.env.AGENT_EMIN_DE_TIMEOUT_SEC || "3600");
 if (!Number.isFinite(timeoutSec) || timeoutSec < 60) {
-  throw new Error("EMIN_SWARM_TIMEOUT_SEC must be at least 60");
+  throw new Error("AGENT_EMIN_DE_TIMEOUT_SEC must be at least 60");
 }
 const timeoutMs = timeoutSec * 1000;
 const pollDeadline = startedAt + timeoutMs - Math.min(15_000, timeoutMs * 0.1);
@@ -38,7 +38,7 @@ const watchdog = setTimeout(async () => {
     ok: false,
     status: "timeout",
     sourceCommit: SOURCE_COMMIT,
-    error: `Emin Swarm exceeded its ${timeoutSec}s overall cap`,
+    error: `agent-emin-de exceeded its ${timeoutSec}s overall cap`,
     wallClockSec: +((Date.now() - startedAt) / 1000).toFixed(2),
   };
   if (daemon) {
@@ -60,9 +60,9 @@ try {
   const instruction = await readFile(instructionPath, "utf8");
   const dataDir = await mkdtemp(join(tmpdir(), "emin-harbor-durable-"));
   daemon = await openSwarmDaemon({ dataDir, workspaceDir: process.cwd() });
-  const leadMaxTurns = Number(process.env.EMIN_SWARM_LEAD_MAX_TURNS || "64");
+  const leadMaxTurns = Number(process.env.AGENT_EMIN_DE_LEAD_MAX_TURNS || "64");
   if (!Number.isInteger(leadMaxTurns) || leadMaxTurns < 16) {
-    throw new Error("EMIN_SWARM_LEAD_MAX_TURNS must be an integer of at least 16");
+    throw new Error("AGENT_EMIN_DE_LEAD_MAX_TURNS must be an integer of at least 16");
   }
   await daemon.harness.commit(async (tx) => {
     await configure(tx, 1, { maxTurns: leadMaxTurns });
@@ -183,7 +183,7 @@ try {
     }
   }
   if (submissionError) errors.push(submissionError);
-  if (finalSample.active) errors.push("Emin Swarm still has active work after the quiescence window");
+  if (finalSample.active) errors.push("agent-emin-de still has active work after the quiescence window");
 
   const usage = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, totalTokens: 0, costUsd: 0 };
   for (const model of Object.values(finalStatus.usage?.byModel || {})) {
@@ -195,7 +195,7 @@ try {
     usage.costUsd += model.cost?.total || 0;
   }
   usage.costUsd = +usage.costUsd.toFixed(5);
-  if (timedOut) errors.push(`Emin Swarm did not settle before its ${timeoutSec}s overall cap`);
+  if (timedOut) errors.push(`agent-emin-de did not settle before its ${timeoutSec}s overall cap`);
 
   outcome = {
     ok: !timedOut && !finalSample.active && errors.length === 0,

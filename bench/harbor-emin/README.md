@@ -1,10 +1,10 @@
-# Emin Swarm Harbor installed agent
+# agent-emin-de Harbor installed agent
 
 Minimal Harbor adapter for the real `openSwarmDaemon`, using Harbor 0.27.0's installed-agent API. The adapter is live-verified on Terminal-Bench 2.1. Its model baseline currently fails `write-compressor` with Lead `turn_limit`; this is a working execution path, not a claimed solve. Exact receipts and extended-timeout caveats are in `docs/TERMINAL_BENCHMARK_emin-swarm.md`.
 
 ## Files
 
-- `emin_agent.py`: Harbor `BaseInstalledAgent` implementation.
+- `agent_emin_de.py`: Harbor `BaseInstalledAgent` implementation.
 - `driver.mjs`: per-trial daemon runner uploaded into the task container.
 - `README.md`: architecture and intended operation.
 
@@ -16,9 +16,9 @@ Minimal Harbor adapter for the real `openSwarmDaemon`, using Harbor 0.27.0's ins
 
 1. Install the required shell, download, Git, Python 3, tar, and xz packages.
 2. Install checksummed official Node.js 22.20.0 binaries under `/opt`, with `node`, `npm`, and `npx` linked into `/usr/local/bin`. Node 22.20.0 satisfies the project's `>=22.19.0` requirement. Linux x86-64 and arm64 on glibc are supported; musl/Alpine and other architectures fail explicitly.
-3. Upload a pinned `source.tar` created with `git archive` from the real repository, extract it into `/opt/emin-swarm`, verify the embedded commit marker `77addff168d4201f3c7f3d60d3abbd9167f8d09a`, and run `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`. No GitHub credentials or network clone is needed inside the task container.
+3. Upload a pinned `source.tar` created with `git archive` from the real repository, extract it into `/opt/agent-emin-de`, verify the embedded commit marker `77addff168d4201f3c7f3d60d3abbd9167f8d09a`, and run `npm ci --omit=dev --ignore-scripts --no-audit --no-fund`. No GitHub credentials or network clone is needed inside the task container.
 
-`configure()` uploads `driver.mjs` through `environment.upload_file()` and copies it to `/opt/emin-swarm/harbor-driver.mjs`. That location lets Node resolve the pinned daemon and its production dependencies. The harness clone is never placed in the task workspace.
+`configure()` uploads `driver.mjs` through `environment.upload_file()` and copies it to `/opt/agent-emin-de/harbor-driver.mjs`. That location lets Node resolve the pinned daemon and its production dependencies. The harness clone is never placed in the task workspace.
 
 ### Trial execution
 
@@ -28,7 +28,7 @@ The driver calls only `openSwarmDaemon({ dataDir, workspaceDir })`: production r
 
 `SWARM_SELF_REPO=/nonexistent-harbor` prevents self-deployment. No OptMem mirror or wake context is loaded, no production web server or deployment is started, and no paid judge, task-specific test, or episode verifier is invoked. Harbor's independent verifier remains authoritative.
 
-The driver emits one bounded `EMIN_SWARM_OUTCOME:<json>` receipt with reply preview, worker/supervisor counts, tool calls, token usage, cost, and sanitized errors. Known credentials and bearer/API-key patterns are redacted. The adapter saves this receipt as `emin-swarm-outcome.json` in Harbor's agent logs and populates token/cost fields in `AgentContext`.
+The driver emits one bounded `AGENT_EMIN_DE_OUTCOME:<json>` receipt with reply preview, worker/supervisor counts, tool calls, token usage, cost, and sanitized errors. Known credentials and bearer/API-key patterns are redacted. The adapter saves this receipt as `agent-emin-de-outcome.json` in Harbor's agent logs and populates token/cost fields in `AgentContext`.
 
 ## Credentials and optional configuration
 
@@ -55,10 +55,10 @@ Then run:
 ```bash
 PYTHONPATH="$PWD/bench/harbor-emin" /tmp/emin-harbor-venv/bin/harbor run \
   --dataset terminal-bench/terminal-bench-2-1 \
-  --agent emin_agent:EminSwarmAgent \
+  --agent agent_emin_de:AgentEminDeAgent \
   --n-concurrent 1 \
   --agent-timeout-multiplier 6 \
-  --jobs-dir jobs/emin-swarm-tb21
+  --jobs-dir jobs/agent-emin-de-tb21
 ```
 
 Select one task while bringing up the adapter:
@@ -67,19 +67,19 @@ Select one task while bringing up the adapter:
 PYTHONPATH="$PWD/bench/harbor-emin" /tmp/emin-harbor-venv/bin/harbor run \
   --dataset terminal-bench/terminal-bench-2-1 \
   --include-task-name 'terminal-bench/write-compressor' \
-  --agent emin_agent:EminSwarmAgent \
+  --agent agent_emin_de:AgentEminDeAgent \
   --n-concurrent 1 \
   --agent-timeout-multiplier 6 \
   --agent-kwarg timeout_sec=3600
 ```
 
-Harbor 0.27.0 imports `emin_agent:EminSwarmAgent` as a Python module, so the adapter directory must be on `PYTHONPATH`; a `.py` path is not a valid module. The outer Harbor/task timeout must be at least as generous as the driver's cap. `write-compressor` has a 900-second agent timeout and the example multiplier allows 5400 seconds, so this first smoke is explicitly an extended-timeout run, not a standard-timeout comparable score. The adapter class also raises the complete setup deadline to 1200 seconds.
+Harbor 0.27.0 imports `agent_emin_de:AgentEminDeAgent` as a Python module, so the adapter directory must be on `PYTHONPATH`; a `.py` path is not a valid module. The outer Harbor/task timeout must be at least as generous as the driver's cap. `write-compressor` has a 900-second agent timeout and the example multiplier allows 5400 seconds, so this first smoke is explicitly an extended-timeout run, not a standard-timeout comparable score. The adapter class also raises the complete setup deadline to 1200 seconds.
 
 ## Offline validation
 
 ```bash
 node --check bench/harbor-emin/driver.mjs
-python3 -m py_compile bench/harbor-emin/emin_agent.py
+python3 -m py_compile bench/harbor-emin/agent_emin_de.py
 ```
 
 These checks validate syntax. Live container installation, credential-file injection, model execution, failure receipts, and Harbor verification were also exercised. The real `write-compressor` attempts returned reward `0.000` after Lead `turn_limit`; see the benchmark receipt for exact jobs, costs, and analysis.

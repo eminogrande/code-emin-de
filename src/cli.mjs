@@ -280,8 +280,8 @@ if (isDirectMain) {
             ? DEFAULT_CANDIDATES.filter((c) => c.id.includes(sub) || c.leadModel.includes(sub) || c.coderModel.includes(sub))
             : DEFAULT_CANDIDATES;
       const out = await runReinforceTournament({
-        repoDir: process.env.SWARM_SELF_REPO || "/opt/pi-durable-swarm",
-        envFile: process.env.SWARM_ENV_FILE || "/opt/pi-durable-swarm/.env",
+        repoDir: process.env.SWARM_SELF_REPO || "/opt/agent-emin-de",
+        envFile: process.env.SWARM_ENV_FILE || "/opt/agent-emin-de/.env",
         optmemMirrorDir: join(DEFAULT_DATA_DIR, "optmem"),
         candidates: candidates.length ? candidates : DEFAULT_CANDIDATES,
       });

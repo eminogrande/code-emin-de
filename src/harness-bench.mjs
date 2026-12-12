@@ -31,7 +31,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 /**
- * Episode #2: Real multi-file bugfix task from `pi-durable-swarm` commit `8838f14` -> `fa7d96c`.
+ * Episode #2: Real multi-file bugfix task from `agent-emin-de` commit `8838f14` -> `fa7d96c`.
  * Pre-fix state has TWO subtle, coupled harness/runtime bugs:
  *   1. `test/chat-client.test.mjs` fails subtest 4 (`2 !== 1`) and hangs on exit because inline `let busy` in
  *      `src/web.mjs` is unreachable via `w.eval("busy = true")` in JSDOM and `setInterval` timers aren't cleared on unload.
@@ -131,8 +131,8 @@ export const DEFAULT_HARNESS_CANDIDATES = [
     modelId: "router-internal/k3.1-pro",
   },
   {
-    id: "harness-pi-durable-swarm-k31",
-    harness: "pi-durable-swarm",
+    id: "harness-agent-emin-de-k31",
+    harness: "agent-emin-de",
     label: "pi-durable Swarm Harness (our upgraded Lead+Coder)",
     provider: "paymentrequired",
     modelId: "k3.1-pro",
@@ -595,7 +595,7 @@ export async function runSingleHarnessCandidate({
       );
       telemetry = parseOpenCodeTelemetry(res.stdout);
       if (res.timedOut) telemetry.finalReply = `[TIMEOUT] ${telemetry.finalReply}`;
-    } else if (candidate.harness === "pi-durable-swarm") {
+    } else if (candidate.harness === "agent-emin-de") {
       // Run our upgraded pi-durable swarm harness inside an isolated child Node process so `daemon.close()`
       // can never hang the parent tournament if an in-flight worker tool/generation exceeds `timeoutMs`!
       const innerOut = join(sandbox, "durable-telemetry.json");
@@ -1005,7 +1005,7 @@ export async function withLlamaServer(
 }
 
 /**
- * Local Open-Weights + HF Harness-Adapter LoRA A/B Benchmark (`base` vs `+pi-lora` across `pi-cli` & `pi-durable-swarm`).
+ * Local Open-Weights + HF Harness-Adapter LoRA A/B Benchmark (`base` vs `+pi-lora` across `pi-cli` & `agent-emin-de`).
  * Reuses the exact blinded `human-like-retrospective-v2` frontier judge (`openai/gpt-reserve`) + external adversarial verifiers.
  */
 export async function runLocalAdapterTournament({
@@ -1027,7 +1027,7 @@ export async function runLocalAdapterTournament({
   for (const v of variants) {
     const alias = `${modelLabel.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}-${v.key}`;
     await withLlamaServer({ modelPath, loraPath: v.lora, alias, port: port++, ctxSize }, async ({ baseUrl, genTokPerSec, promptTokPerSec }) => {
-      for (const harness of ["pi-cli", "pi-durable-swarm"]) {
+      for (const harness of ["pi-cli", "agent-emin-de"]) {
         const candidate = {
           id: `local-${alias}-${harness}`,
           harness,
@@ -1088,7 +1088,7 @@ export async function runLocalAdapterTournament({
     episode,
     runs,
     title: `# Local Self-Hosted Coding Benchmark — \`${modelLabel}\` BASE vs HF \`pi\` LoRA`,
-    controlledDesc: `Local \`llama-server\` (\`${modelLabel}\`, \`$0\` inference) with and without HF \`harness-hub\` \`pi\` LoRA adapter across \`pi-cli\` and \`pi-durable-swarm\`, exact \`486\`-byte \`V3_CAVEMAN_ADHD\` prompt, \`0\` external skills.`,
+    controlledDesc: `Local \`llama-server\` (\`${modelLabel}\`, \`$0\` inference) with and without HF \`harness-hub\` \`pi\` LoRA adapter across \`pi-cli\` and \`agent-emin-de\`, exact \`486\`-byte \`V3_CAVEMAN_ADHD\` prompt, \`0\` external skills.`,
   });
 
   if (reportDir) {

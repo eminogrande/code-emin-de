@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-REPO="/opt/pi-durable-swarm"
+REPO="/opt/agent-emin-de"
 LOCKFILE="/run/swarm-ctl.lock"
 
 run_swarm() {

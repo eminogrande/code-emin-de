@@ -16,7 +16,7 @@ The proposed deployment path is a self-hosted GitHub runner on the VPS: pushes t
 
 ## 1. System Overview (`agent.emin.de` / `178.105.82.203`)
 
-**Agent Emin** is a self-hosting multi-agent daemon (`@earendil-works/pi-durable@1.5.2`) in the `code-emin-de` repository. The primary domain is `agent.emin.de`; `code.emin.de` remains a legacy alias. It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Model choice belongs to the auto router, not to this daemon.
+**agent-emin-de** is a self-hosting multi-agent daemon (`@earendil-works/pi-durable@1.5.2`). The primary domain is `agent.emin.de`; `code.emin.de` remains a legacy alias. It is **CLI-only**: there is no browser chat, passkey login, image upload, built-in wallet, x402 tool store, `swarm-web` service, Caddy site, or Click-to-Sign bridge. Model choice belongs to the auto router, not to this daemon.
 
 - **Zero bearer tokens, zero daemon TCP ports:** `swarmd` listens only on a `0600` Unix domain socket (`/home/swarm/.pi-durable/swarm.sock`). The `swarm` CLI and the stdio MCP adapter reach it over that socket.
 - **Hardware-only SSH:** `sshd` accepts **only** `sk-ecdsa-sha2-nistp256@openssh.com` (`id_nuri_pcsc_sk_backup`); the private key never leaves the physical Nuri card. SSH is the only remote transport.
@@ -33,9 +33,9 @@ While General is busy, a normal non-steering Lead prompt atomically creates an i
 
 Watchers distinguish the latest poll (`lastAction`, including `idle_empty`) from the last real event outcome (`lastEventAction`), so an empty follow-up tick cannot erase successful triage evidence. Worker shell commands and the hard test gate clear inherited `NODE_TEST_CONTEXT`, ensuring nested `node --test` invocations execute rather than skip.
 
-## 1.2 Agent Emin MCP Adapter (`src/swarm-mcp.mjs`)
+## 1.2 agent-emin-de MCP Adapter (`src/swarm-mcp.mjs`)
 
-**Agent Emin** names the whole system; **Emin Orchestrator** names the General Lead. Registering the stdio adapter as `agent-emin` keeps these control calls distinct from Kimi's own local sessions and background agents.
+**agent-emin-de** names the whole system; **Emin Orchestrator** names the General Lead. Registering the stdio adapter as `agent-emin-de` keeps these control calls distinct from Kimi's own local sessions and background agents.
 
 ```text
 Kimi Code/Desktop
@@ -110,12 +110,12 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 
 *Deployment history. The paths, service names, and deploy-key setup below were not re-verified in the current session. The repository currently contains no `.github` directory and no tracked workflow, so merging `main` does not deploy.*
 
-`/opt/pi-durable-swarm` must remain writable by the `swarm` service account for `git pull`, dependency installation, and deploy checks. The daemon has no browser assets; `src/markdown.mjs` is gone. `jsdom` remains listed only for the historical UI benchmark adapters in `src/harness-bench.mjs`, not for `swarmd`.
+`/opt/agent-emin-de` must remain writable by the `swarm` service account for `git pull`, dependency installation, and deploy checks. The daemon has no browser assets; `src/markdown.mjs` is gone. `jsdom` remains listed only for the historical UI benchmark adapters in `src/harness-bench.mjs`, not for `swarmd`.
 
-- Live repo on VPS: `/opt/pi-durable-swarm` (pushing via single-repo deploy key to `eminogrande/code-emin-de`).
+- Live repo on VPS: `/opt/agent-emin-de` (pushing via single-repo deploy key to `eminogrande/agent-emin-de`).
 - **No push-event deployment:** no tracked GitHub Actions/workflows or repository webhooks were found. Pushing or merging GitHub `main` does not itself update the VPS.
 - **GitHub `main` → VPS:** run `sudo /usr/local/bin/swarm-ctl pull` on the VPS. This is separate from Lead's self-update flow.
-- **VPS General Lead self-update:** General Lead already owns `agent.emin.de` at `/opt/pi-durable-swarm`. The deterministic `lead-auto-backup-gate` (`onYield` hook in `src/hooks.mjs` / `src/daemon.mjs`) runs `sudo /usr/local/bin/swarm-ctl apply` whenever `lead` leaves modified files there, which:
+- **VPS General Lead self-update:** General Lead already owns `agent.emin.de` at `/opt/agent-emin-de`. The deterministic `lead-auto-backup-gate` (`onYield` hook in `src/hooks.mjs` / `src/daemon.mjs`) runs `sudo /usr/local/bin/swarm-ctl apply` whenever `lead` leaves modified files there, which:
   1. Runs `node --check` on `src/*.mjs` plus OptMem and MCP client tests (feeding errors back to the agent if anything fails).
   2. Blocks secrets (`.env`, `.sqlite`, `.pem`, `.key`, `authorized_keys`).
   3. Commits and pushes to `origin/main` (append-only; force-push blocked by `destructive-bash-guard`, rollbacks use `git revert`).
@@ -130,7 +130,7 @@ Remote VPS hosts use the same direct card model through their SSH alias. There i
 
 ```text
 Harbor on 178.105.82.203
-  └─ BaseInstalledAgent (emin_agent.py)
+  └─ BaseInstalledAgent (agent_emin_de.py)
        ├─ official Node 22 + pinned source.tar upload
        ├─ driver.mjs -> real openSwarmDaemon()
        ├─ fresh durable data + verifier-visible /app workspace

@@ -541,16 +541,16 @@ export async function executeCandidateEpisode({
 }
 
 /**
- * Run a candidate inside an ephemeral isolated Docker container (`pi-durable-swarm-swarm:latest`) on the VPS:
+ * Run a candidate inside an ephemeral isolated Docker container (`agent-emin-de:latest`) on the VPS:
  * - Clones `repoDir` at exact `episode.baseCommit`
  * - Overlays current `src/supervisor.mjs`, `src/daemon.mjs`, `src/models.mjs`, `src/prompts.mjs`, `src/reinforce.mjs`
  *   harness improvements (while keeping `src/web.mjs` & `test/` at `episode.baseCommit` so the task starts clean from zero!)
  * - Mounts workspace + env into `docker run --rm` with `SWARM_SELF_REPO=/nonexistent`
  */
 export async function runCandidateInDocker({
-  repoDir = "/opt/pi-durable-swarm",
-  envFile = "/opt/pi-durable-swarm/.env",
-  dockerImage = "pi-durable-swarm-swarm:latest",
+  repoDir = "/opt/agent-emin-de",
+  envFile = "/opt/agent-emin-de/.env",
+  dockerImage = "agent-emin-de:latest",
   episode = EPISODE_1_MARKDOWN_MERMAID,
   candidate,
   optmemMirrorDir = null,
@@ -650,7 +650,7 @@ export async function runCandidateInDocker({
 
 /** Extract the live baseline diff from `repoDir` (`episode.baseCommit..episode.baselineEndCommit`) for head-to-head blinded judging. */
 export async function extractBaselineRun({
-  repoDir = "/opt/pi-durable-swarm",
+  repoDir = "/opt/agent-emin-de",
   episode = EPISODE_1_MARKDOWN_MERMAID,
 }) {
   const { stdout: patch } = await execFileAsync(
@@ -698,7 +698,7 @@ export function renderBenchmarkMarkdown({ episode, runs, judges }) {
     `# \`/reinforce\` Replay Benchmark — ${episode.title}`,
     "",
     `- **Episode ID:** \`${episode.id}\` (pre-task commit \`${episode.baseCommit}\`)`,
-    `- **Isolation:** Ephemeral Docker containers (\`pi-durable-swarm-swarm:latest\`, \`SWARM_SELF_REPO=/nonexistent\`, zero live side effects)`,
+    `- **Isolation:** Ephemeral Docker containers (\`agent-emin-de:latest\`, \`SWARM_SELF_REPO=/nonexistent\`, zero live side effects)`,
     `- **Prompt Discipline:** V3 4-line \`CAVEMAN + ADHD MODE\` (\`486\` bytes / \`~116\` tokens), \`enableSkills: false\` (\`0\` skill-leak tokens)`,
     `- **Judge Protocol:** \`${JUDGE_PROTOCOL}\` — blinded labels, 3 personas (\`correctness\`, \`readability\`, \`maintainability\`), frontier coding panel: ${judges.map((j) => `\`${j}\``).join(" + ")}`,
     "",
@@ -735,8 +735,8 @@ export function renderBenchmarkMarkdown({ episode, runs, judges }) {
 
 /** Run full `/reinforce` tournament: Docker candidate replays + live baseline + blinded Fable 5.2 & GPT-6.2 Astra judging. */
 export async function runReinforceTournament({
-  repoDir = "/opt/pi-durable-swarm",
-  envFile = "/opt/pi-durable-swarm/.env",
+  repoDir = "/opt/agent-emin-de",
+  envFile = "/opt/agent-emin-de/.env",
   episode = EPISODE_1_MARKDOWN_MERMAID,
   candidates = DEFAULT_CANDIDATES,
   judges = DEFAULT_FRONTIER_JUDGES,

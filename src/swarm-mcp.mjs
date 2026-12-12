@@ -292,7 +292,7 @@ const write = { readOnlyHint: false, openWorldHint: true, idempotentHint: false 
 
 export function createSwarmMcpServer({ transport = createSshTransport() } = {}) {
   const request = transport.request.bind(transport);
-  const server = new McpServer({ name: "agent-emin", version: "1.0.0" });
+  const server = new McpServer({ name: "agent-emin-de", version: "1.0.0" });
   server.server.onclose = () => transport.close?.();
 
   server.registerTool("swarm_list", {
