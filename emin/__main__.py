@@ -8,8 +8,8 @@ import sys
 import threading
 from pathlib import Path
 
-from . import runtime
-from .agents import memory, status
+from . import diagnostics, runtime
+from .agents import configuration, memory, status
 from .pay import wallet
 
 
@@ -19,7 +19,7 @@ def emit(obj):
 
 def main():
     p = argparse.ArgumentParser(description="Agent Emin · start serve once, use chat or send from any terminal.")
-    p.add_argument("action", choices="init serve chat send status events note recall wallet pair tool charges settle whatsapp-key whatsapp".split())
+    p.add_argument("action", choices="init doctor serve chat send status events note recall wallet pair tool charges settle whatsapp-key whatsapp".split())
     p.add_argument("args", nargs="*")
     opts = p.parse_args()
     args, cmd = opts.args, opts.action
@@ -27,6 +27,8 @@ def main():
     stop = threading.Event()
     if cmd == "init":
         print(s.home)
+    elif cmd == "doctor":
+        emit(diagnostics.report(s, configuration(s.home)))
     elif cmd == "serve":
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         runtime.serve(s, stop)
@@ -50,7 +52,7 @@ def main():
     elif cmd == "tool":
         from .catalog import Catalog
         from . import pay
-        cfg = json.loads((s.home/"config.json").read_text())
+        cfg = configuration(s.home)
         if not args:
             p.error("tool <operation> [JSON object or - for stdin]")
         op = args[0]
@@ -91,7 +93,9 @@ def main():
                         print(f"#{row['job']} {row['kind']} · {row['text']}", flush=True)
         tail = s.rows("SELECT coalesce(max(id),0) last FROM events")[0]["last"]
         threading.Thread(target=follow, args=(tail,), daemon=True).start()
-        print("Connected to local queue · /status · /steer ID change · /pause ID · /resume ID · /stop ID")
+        if not diagnostics.running(s.home):
+            print("Service stopped. Messages wait in the queue. Start python3 -m emin serve in another terminal.", file=sys.stderr)
+        print("Local queue · /local question · /status · /steer ID change · /pause ID · /resume ID · /stop ID")
         for line in sys.stdin:
             if line.strip():
                 try:

@@ -4,6 +4,8 @@ Offline Python and legacy checks run in [GitHub Actions](.github/workflows/agent
 
 ## Agent Emin for Raspberry Pi 5 · Python preview
 
+Run `python3 -m emin doctor` from the checkout if chat is stuck. It checks the service lock, queue, signing dependency and local model list. A stopped service leaves requests queued. See [startup troubleshooting](docs/EMIN.md#startup-troubleshooting).
+
 Use the Pi for the always-on service. Hosted Auto handles normal messages. Send `/local question` to run a single text request on a slow loopback model without blocking the CEA. The Mac can run a separate foreground test. See the [release checklist](docs/EMIN.md#release-checklist) and run `python3 scripts/check-services.py` to check the hosted routes without a wallet.
 
 [Setup, commands, WhatsApp and payments](docs/EMIN.md) · [Runtime design](docs/ARCHITECTURE.md)
